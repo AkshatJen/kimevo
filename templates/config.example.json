@@ -1,0 +1,36 @@
+{
+  "baseRefs": ["origin/main", "main"],
+  "mainRefs": ["main", "origin/main"],
+  "codeFiles": "\\.(ts|tsx|js|jsx|mjs|cjs)$",
+  "packageManager": "npm",
+  "ignoredPaths": [".claude/", ".kime/"],
+  "verify": {
+    "full": [
+      { "name": "typecheck", "command": ["npm", "run", "typecheck"] },
+      { "name": "lint", "command": ["npm", "run", "lint"] },
+      { "name": "test", "command": ["npm", "run", "test"] }
+    ],
+    "projects": {
+      "": [
+        { "name": "typecheck root", "command": ["npx", "tsc", "--noEmit"] },
+        { "name": "lint root", "command": ["npx", "eslint", "--max-warnings=0", "--no-warn-ignored", "{files}"] }
+      ]
+    },
+    "suites": {
+      "integration": {
+        "steps": [{ "name": "integration tests", "command": ["npm", "run", "test:integration"] }],
+        "affects": ["src/api/", "migrations/"]
+      }
+    }
+  },
+  "size": {
+    "warn": 400,
+    "max": 600,
+    "excluded": "(^|/)(package-lock\\.json|pnpm-lock\\.yaml|yarn\\.lock)$|(^|/)generated/",
+    "domains": [
+      ["apps/web/", "web"],
+      ["apps/api/", "backend"],
+      ["infra/", "infra"]
+    ]
+  }
+}

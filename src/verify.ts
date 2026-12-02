@@ -1,0 +1,205 @@
+/**
+ * Runs the checks a change must pass before anyone (a person or an agent) calls it done:
+ *
+ *   kime verify                   every check, across the whole repo (`verify.full`)
+ *   kime verify --changed         only the projects and tests this branch's changes touch
+ *   kime verify --with <suite>    also an opt-in suite (`verify.suites`), e.g. integration tests
+ *
+ * "This branch's changes" are the files that differ from where the branch left its base ref
+ * (`baseRefs`), committed or not, plus new untracked files. A project is the nearest folder with a
+ * `package.json`. Its steps come from `verify.projects[<folder>]` when set, else from its scripts.
+ * The decision records are always checked, and the branch's size.
+ *
+ * Every step runs even when an earlier one fails, so one run shows everything that is broken.
+ */
+
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+
+import type { Kime, KimeConfig, StepConfig } from './config'
+import { checkCommand } from './decisions/check'
+import { branchNumstat, changedFiles } from './git'
+import { changedLines, sizeRules, sizeVerdict } from './size'
+
+/** A command to spawn, or a check Kime runs itself (returning its exit code). */
+export type Step = { name: string; cwd: string; command: string[] } | { name: string; run: () => number }
+
+type PackageScripts = Record<string, string | undefined>
+
+/** The repo-relative folder of the nearest `package.json` above `file` ('' for the repo root). */
+export function projectOf(file: string, hasPackageJson: (dir: string) => boolean): string {
+  let dir = path.posix.dirname(file)
+  while (dir !== '.' && dir !== '') {
+    if (hasPackageJson(dir)) {
+      return dir
+    }
+    dir = path.posix.dirname(dir)
+  }
+  return ''
+}
+
+function scriptsOf(root: string, project: string): PackageScripts {
+  const manifest = path.join(root, project, 'package.json')
+  if (!existsSync(manifest)) {
+    return {}
+  }
+  return (JSON.parse(readFileSync(manifest, 'utf8')) as { scripts?: PackageScripts }).scripts ?? {}
+}
+
+function run(pm: KimeConfig['packageManager'], script: string, ...args: string[]): string[] {
+  const forwarded = args.length > 0 && pm === 'npm' ? ['--', ...args] : args
+  return [pm, 'run', script, ...forwarded]
+}
+
+/** Steps from a project's package.json scripts: typecheck it, lint the changed files, run related Jest tests. */
+export function stepsFromScripts(
+  root: string,
+  project: string,
+  codeFiles: string[],
+  scripts: PackageScripts,
+  pm: KimeConfig['packageManager'] = 'npm'
+): Step[] {
+  const cwd = path.join(root, project)
+  const absolute = codeFiles.map((file) => path.join(root, file))
+  const label = project === '' ? 'root' : project
+  const steps: Step[] = []
+  if (scripts.typecheck) {
+    steps.push({ name: `typecheck ${label}`, cwd, command: run(pm, 'typecheck') })
+  }
+  if (scripts.lint?.startsWith('eslint')) {
+    steps.push({
+      name: `lint ${label}`,
+      cwd,
+      command: ['npx', 'eslint', '--max-warnings=0', '--no-warn-ignored', ...absolute],
+    })
+  } else if (scripts.lint) {
+    steps.push({ name: `lint ${label}`, cwd, command: run(pm, 'lint') })
+  }
+  if (scripts.test?.startsWith('jest')) {
+    steps.push({
+      name: `test ${label} (related)`,
+      cwd,
+      command: run(pm, 'test', '--findRelatedTests', ...absolute, '--passWithNoTests', '--coverage=false'),
+    })
+  } else if (scripts.test) {
+    steps.push({ name: `test ${label}`, cwd, command: run(pm, 'test') })
+  }
+  return steps
+}
+
+/**
+ * Steps from config: each runs in `cwd` (repo-relative) or the project, only when a changed file
+ * matches `when`, with `{files}` expanded to the absolute paths of the changed code files.
+ */
+export function stepsFromConfig(root: string, project: string, codeFiles: string[], configured: StepConfig[]): Step[] {
+  const absolute = codeFiles.map((file) => path.join(root, file))
+  return configured
+    .filter((step) => step.when === undefined || codeFiles.some((file) => step.when?.some((prefix) => file.startsWith(prefix))))
+    .map((step) => ({
+      name: step.name,
+      cwd: path.join(root, step.cwd ?? project),
+      command: step.command.flatMap((arg) => (arg === '{files}' ? absolute : [arg])),
+    }))
+}
+
+/** The steps that check the changed `files` (repo-relative), project by project. */
+export function changedSteps(
+  root: string,
+  files: string[],
+  config: KimeConfig,
+  hasPackageJson: (dir: string) => boolean = (dir) => existsSync(path.join(root, dir, 'package.json')),
+  readScripts: (project: string) => PackageScripts = (project) => scriptsOf(root, project)
+): Step[] {
+  const code = new RegExp(config.codeFiles)
+  const byProject = new Map<string, string[]>()
+  for (const file of files.filter((each) => code.test(each))) {
+    const project = projectOf(file, hasPackageJson)
+    byProject.set(project, [...(byProject.get(project) ?? []), file])
+  }
+  return [...byProject]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .flatMap(([project, projectFiles]) => {
+      const configured = config.verify.projects[project]
+      return configured
+        ? stepsFromConfig(root, project, projectFiles, configured)
+        : stepsFromScripts(root, project, projectFiles, readScripts(project), config.packageManager)
+    })
+}
+
+/** Every check across the repo: `verify.full`, or the root package.json's typecheck, lint and test. */
+export function fullSteps(root: string, config: KimeConfig): Step[] {
+  if (config.verify.full.length > 0) {
+    return stepsFromConfig(root, '', [], config.verify.full)
+  }
+  const scripts = scriptsOf(root, '')
+  return (['typecheck', 'lint', 'test'] as const)
+    .filter((script) => scripts[script])
+    .map((script) => ({ name: script, cwd: root, command: run(config.packageManager, script) }))
+}
+
+/** Suites not asked for that the change may affect: worth telling the user they did not run. */
+export function suitesNotRun(config: KimeConfig, asked: string[], files: string[] | 'all'): string[] {
+  return Object.entries(config.verify.suites)
+    .filter(([name]) => !asked.includes(name))
+    .filter(
+      ([, suite]) =>
+        files === 'all' ||
+        suite.affects === undefined ||
+        files.some((file) => suite.affects?.some((prefix) => file.startsWith(prefix)))
+    )
+    .map(([name]) => name)
+}
+
+function argValues(args: string[], flag: string): string[] {
+  return args.flatMap((arg, index) => (arg === flag && args[index + 1] !== undefined ? [args[index + 1] as string] : []))
+}
+
+/** `kime verify`; returns the exit code. */
+export function verifyCommand(kime: Kime, args: string[]): number {
+  const { repoRoot: root, config } = kime
+  const isOnlyChanged = args.includes('--changed')
+  const suites = argValues(args, '--with')
+  const unknown = suites.filter((name) => config.verify.suites[name] === undefined)
+  if (unknown.length > 0) {
+    console.error(`kime verify: no suite named ${unknown.join(', ')} in .kime/config.json (verify.suites)`)
+    return 1
+  }
+
+  const files = isOnlyChanged ? changedFiles(root, config.baseRefs) : []
+  const steps: Step[] = [
+    ...(isOnlyChanged ? changedSteps(root, files, config) : fullSteps(root, config)),
+    // Decision records are cheap to check and any code change can break their anchors.
+    { name: 'check decisions', run: () => checkCommand(kime, isOnlyChanged ? ['--changed'] : []) },
+    ...suites.flatMap((name) => stepsFromConfig(root, '', [], config.verify.suites[name]?.steps ?? [])),
+  ]
+
+  const results: { name: string; ok: boolean; seconds: number }[] = []
+  for (const step of steps) {
+    const started = Date.now()
+    let ok: boolean
+    if ('run' in step) {
+      console.log(`\n=== ${step.name}`)
+      ok = step.run() === 0
+    } else {
+      console.log(`\n=== ${step.name}: ${step.command.join(' ')}`)
+      const [program = 'true', ...programArgs] = step.command
+      ok = spawnSync(program, programArgs, { cwd: step.cwd, stdio: 'inherit' }).status === 0
+    }
+    results.push({ name: step.name, ok, seconds: Math.round((Date.now() - started) / 1000) })
+  }
+
+  console.log('\n=== verify summary')
+  for (const result of results) {
+    console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name} (${result.seconds}s)`)
+  }
+  for (const name of suitesNotRun(config, suites, isOnlyChanged ? files : 'all')) {
+    console.log(`NOT RUN  suite "${name}". If behaviour it covers changed, run: kime verify --with ${name}`)
+  }
+  const rules = sizeRules(config)
+  const size = sizeVerdict(changedLines(branchNumstat(root, config.baseRefs), rules), rules)
+  if (size !== undefined) {
+    console.log(size.message)
+  }
+  return results.some((result) => !result.ok) || size?.failed === true ? 1 : 0
+}

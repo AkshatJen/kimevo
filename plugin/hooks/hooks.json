@@ -1,0 +1,19 @@
+{
+  "hooks": {
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "kime hook stop", "timeout": 1800 }] }
+    ],
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "command": "kime hook head-move", "timeout": 120 }] }
+    ],
+    "UserPromptSubmit": [
+      { "hooks": [{ "type": "command", "command": "kime hook head-move", "timeout": 120 }] }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [{ "type": "command", "command": "kime hook pr-guard", "timeout": 30 }]
+      }
+    ]
+  }
+}
