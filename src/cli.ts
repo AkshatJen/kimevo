@@ -2,12 +2,18 @@
 /**
  * kime: keeps a repo's knowledge on disk and checked against the code.
  *
+ *   kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
+ *   kime doctor                                check the setup is present, wired and sane
  *   kime verify [--changed] [--with <suite>]   run the checks a change must pass
  *   kime decisions check [--changed]           check decision records against the code
  *   kime decisions touched < files             records anchored to the files on stdin
  *   kime hook <stop|head-move|pr-guard>        Claude Code hooks (read the hook input on stdin)
  *   kime paths                                 where Kime finds this repo's knowledge
+ *   kime --version
  */
+
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
 import { load, loadOrExit } from './config'
 import { checkCommand, touchedLines } from './decisions/check'
@@ -15,10 +21,20 @@ import { headMoveHook } from './hooks/head-move'
 import { prGuardHook } from './hooks/pr-guard'
 import { readStdin } from './hooks/shared'
 import { type HookResult, stopHook } from './hooks/stop'
+import { doctorCommand } from './init/doctor'
+import { initCommand } from './init/init'
 import { verifyCommand } from './verify'
+
+function version(): string {
+  const manifest = path.resolve(__dirname, '..', 'package.json')
+  return (JSON.parse(readFileSync(manifest, 'utf8')) as { version: string }).version
+}
 
 const USAGE = `kime: keeps a repo's knowledge on disk and checked against the code.
 
+  kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
+                                             set this repo up (safe to re-run)
+  kime doctor                                check the setup is present, wired and sane
   kime verify [--changed] [--with <suite>]   run the checks a change must pass
   kime decisions check [--changed]           check decision records against the code
   kime decisions touched < files             records anchored to the files on stdin
@@ -66,6 +82,14 @@ function hook(name: string | undefined): number {
 function main(args: string[]): number {
   const [command, sub, ...rest] = args
   switch (command) {
+    case 'init':
+      return initCommand(args.slice(1))
+    case 'doctor':
+      return doctorCommand()
+    case '--version':
+    case '-v':
+      console.log(version())
+      return 0
     case 'verify':
       return verifyCommand(loadOrExit(), args.slice(1))
     case 'decisions':

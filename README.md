@@ -8,25 +8,49 @@ of re-deriving it from the code every session:
 - **Verify gate**: the checks a change must pass, scoped to what the branch touches, run by a
   Claude Code Stop hook before Claude calls the work done.
 - **PR guard**: keeps a branch to one small, single-domain PR.
-- Planned: condensed rules (`RULES.md`), `kime init` / `kime bootstrap`, and a graph ontology of the
-  codebase and domain, queryable from the CLI and over MCP.
+- **Agent-agnostic instructions**: one canonical `.kime/AGENTS.md`, with pointers from each
+  agent's own file (Claude Code, and agents that read `AGENTS.md`).
+- Planned: condensed rules (`RULES.md`), `kime bootstrap`, and a graph ontology of the codebase and
+  domain, queryable from the CLI and over MCP.
+
+## Set up a repo
+
+```
+npm i -g kime            # or `npm link` in this repo
+kime init                # local (default) or --tracked; --agents claude,agents-md; --base <ref>; --dry-run
+kime doctor
+```
+
+`kime init` detects the default branch and Node setup, never prompts, and is safe to re-run: it never
+touches `.kime/config.json` or decision records once they exist, and refreshes only what Kime owns
+(its marked sections, its hook entries, missing files).
+
+| Visibility        | `.kime/`                                          | Claude                                          | Other agents                                   |
+| ----------------- | ------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |
+| local (default)   | main checkout, ignored via `.git/info/exclude`    | `CLAUDE.local.md` + `.claude/settings.local.json` | `AGENTS.md` if untracked (else skipped, with a note) |
+| tracked           | committed                                         | `CLAUDE.md` + `.claude/settings.json`             | `AGENTS.md`                                    |
+
+To switch, set `visibility` in `.kime/config.json` and re-run `kime init`.
 
 ## Layout in a repo
 
 ```
 .kime/
   config.json              # settings (see templates/config.example.json); merged over defaults
+  AGENTS.md                # canonical agent instructions (managed section)
   decisions/
     README.md TEMPLATE.md  # format (from templates/decisions/)
     confirmed/  pending/
 ```
 
-`.kime/` is local and git-ignored by default; only the main checkout has it and every worktree uses it.
-A tracked `.kime/` in the checkout wins. `KIME_DIR` overrides both.
+In local mode only the main checkout has `.kime/`, and every worktree uses it. A tracked `.kime/` in
+the checkout wins. `KIME_DIR` overrides both.
 
 ## Commands
 
 ```
+kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
+kime doctor
 kime verify [--changed] [--with <suite>]
 kime decisions check [--changed]
 kime decisions touched < files
@@ -36,7 +60,8 @@ kime paths
 
 ## Claude Code hooks
 
-`plugin/` is a Claude Code plugin that wires the hooks (`kime` must be on `PATH`):
+`kime init` writes these hooks into the repo's Claude settings; `plugin/` wires the same hooks as a
+Claude Code plugin instead. Each command skips silently where `kime` is not on `PATH`.
 
 | Event                          | Hook        | Does                                                                |
 | ------------------------------ | ----------- | ------------------------------------------------------------------- |
