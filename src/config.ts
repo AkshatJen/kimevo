@@ -31,7 +31,14 @@ export type SuiteConfig = {
   affects?: string[]
 }
 
+export type Visibility = 'local' | 'tracked'
+
 export type KimeConfig = {
+  /**
+   * local: `.kime/` is private and git-ignored (only the main checkout has it); agents must never
+   * mention it in commits or PRs. tracked: `.kime/` is committed and shared with the team.
+   */
+  visibility: Visibility
   /** Refs a branch is diffed against (the first that resolves): "this branch's changes". */
   baseRefs: string[]
   /** Refs whose code makes a pending decision record ready to confirm. */
@@ -64,6 +71,7 @@ export type KimeConfig = {
 }
 
 export const DEFAULTS: KimeConfig = {
+  visibility: 'local',
   baseRefs: ['origin/main', 'main'],
   mainRefs: ['main', 'origin/main'],
   codeFiles: '\\.(ts|tsx|js|jsx|mjs|cjs)$',

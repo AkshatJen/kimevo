@@ -1,0 +1,276 @@
+/**
+ * `kime init`: sets a repo up for Kime. It detects what it can, takes the rest from flags, never
+ * prompts, and is safe to re-run: it never touches `.kime/config.json` or decision records once they
+ * exist, and refreshes only what Kime owns (its marked sections, its hook entries, missing files).
+ *
+ *   kime init [--local | --tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
+ *
+ * local (default): `.kime/` lives in the main checkout, git-ignored through `.git/info/exclude`;
+ *   Claude reads it through `CLAUDE.local.md`, hooks go in `.claude/settings.local.json`.
+ * tracked: `.kime/` is committed; pointers go in `CLAUDE.md` / `AGENTS.md`, hooks in `.claude/settings.json`.
+ */
+
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+
+import { DEFAULTS, type KimeConfig, merge, type Visibility } from '../config'
+import { git, gitCommonDir, repoRoot } from '../git'
+import { detect, initialConfig } from './detect'
+import { AGENTS, type Agent, agentsMdPointer, canonicalInstructions, claudePointer } from './instructions'
+import { HASH, MARKDOWN, removeSection, upsertSection } from './sections'
+import { hasAnyKimeHook, type Settings, withKimeHooks, withoutKimeHooks } from './settings'
+
+export const TEMPLATES = path.resolve(__dirname, '..', '..', 'templates')
+
+export type InitOptions = { visibility?: Visibility; agents?: Agent[]; base?: string }
+
+export type Change = { file: string; before: string | undefined; after: string }
+
+export type InitPlan = {
+  /** The checkout `.kime/` goes in. */
+  target: string
+  visibility: Visibility
+  changes: Change[]
+  notes: string[]
+  errors: string[]
+}
+
+function read(file: string): string | undefined {
+  return existsSync(file) ? readFileSync(file, 'utf8') : undefined
+}
+
+function isTracked(root: string, file: string): boolean {
+  try {
+    return git(root, ['ls-files', '--', file]).trim() !== ''
+  } catch {
+    return false
+  }
+}
+
+/** Whether a rule other than Kime's own exclude section ignores `file`. */
+function isIgnoredByOthers(root: string, file: string): boolean {
+  let source: string
+  try {
+    source = git(root, ['check-ignore', '-v', file]).split(':')[0] ?? ''
+  } catch {
+    return false
+  }
+  const ownExclude = path.join(gitCommonDir(root), 'info', 'exclude')
+  const isOwn =
+    path.resolve(root, source) === ownExclude && (read(ownExclude) ?? '').includes(HASH.start)
+  return !isOwn
+}
+
+/** Splits `--base origin/develop` into remote and branch. */
+function parseBase(base: string): { remote: string | undefined; branch: string } {
+  const slash = base.indexOf('/')
+  return slash === -1 ? { remote: undefined, branch: base } : { remote: base.slice(0, slash), branch: base.slice(slash + 1) }
+}
+
+export function planInit(cwd: string, options: InitOptions): InitPlan {
+  const root = repoRoot(cwd)
+  if (root === undefined) {
+    return { target: cwd, visibility: 'local', changes: [], notes: [], errors: ['not inside a git repository'] }
+  }
+  const mainCheckout = path.dirname(gitCommonDir(root))
+  const existing = [path.join(root, '.kime'), path.join(mainCheckout, '.kime')].find((dir) =>
+    existsSync(path.join(dir, 'config.json'))
+  )
+  const existingText = existing === undefined ? undefined : read(path.join(existing, 'config.json'))
+  let existingConfig: Record<string, unknown> | undefined
+  try {
+    existingConfig = existingText === undefined ? undefined : (JSON.parse(existingText) as Record<string, unknown>)
+  } catch {
+    return { target: root, visibility: 'local', changes: [], notes: [], errors: [`${existing}/config.json is not valid JSON; fix it and re-run`] }
+  }
+
+  const errors: string[] = []
+  const notes: string[] = []
+  const configured = existingConfig?.visibility as Visibility | undefined
+  const visibility: Visibility = configured ?? options.visibility ?? 'local'
+  if (configured !== undefined && options.visibility !== undefined && options.visibility !== configured) {
+    errors.push(
+      `.kime/config.json says visibility "${configured}"; to switch, set "visibility": "${options.visibility}" there and re-run kime init`
+    )
+  }
+  const target = visibility === 'local' ? mainCheckout : root
+  if (visibility === 'local' && isTracked(target, '.kime')) {
+    errors.push('.kime/ is tracked by git, so it cannot be local; use --tracked, or untrack it first')
+  }
+  if (visibility === 'tracked' && isIgnoredByOthers(target, '.kime/config.json')) {
+    errors.push('.kime/ is git-ignored by a rule outside Kime, so it cannot be tracked; remove that rule first')
+  }
+  if (target !== root) {
+    notes.push(`Local mode: .kime/ goes in the main checkout (${target}); worktrees inside it pick it up, others do not.`)
+  }
+
+  const agents = options.agents ?? AGENTS
+  const changes: Change[] = []
+  const put = (relative: string, after: string, base = target): void => {
+    const file = path.isAbsolute(relative) ? relative : path.join(base, relative)
+    changes.push({ file, before: read(file), after })
+  }
+  const createIfMissing = (relative: string, content: string): void => {
+    if (!existsSync(path.join(target, relative))) {
+      put(relative, content)
+    }
+  }
+  const editSection = (relative: string, body: string | undefined, markers = MARKDOWN): void => {
+    const file = path.isAbsolute(relative) ? relative : path.join(target, relative)
+    const before = read(file)
+    if (body !== undefined) {
+      put(file, upsertSection(before ?? '', body, markers))
+    } else if (before !== undefined) {
+      put(file, removeSection(before, markers))
+    }
+  }
+  const editSettings = (relative: string, wanted: boolean): void => {
+    const file = path.join(target, relative)
+    const before = read(file)
+    if (before === undefined && !wanted) {
+      return
+    }
+    let settings: Settings
+    try {
+      settings = before === undefined ? {} : (JSON.parse(before) as Settings)
+    } catch {
+      errors.push(`${relative} is not valid JSON; fix it and re-run`)
+      return
+    }
+    if (!wanted && !hasAnyKimeHook(settings)) {
+      return
+    }
+    put(file, `${JSON.stringify(wanted ? withKimeHooks(settings) : withoutKimeHooks(settings), null, 2)}\n`)
+  }
+
+  // Config: written once, then the user's.
+  const detected = detect(target)
+  let config: KimeConfig
+  if (existingConfig === undefined) {
+    const initial = initialConfig(detected, visibility)
+    if (options.base !== undefined) {
+      const { remote, branch } = parseBase(options.base)
+      initial.baseRefs = remote ? [options.base, branch] : [branch]
+      initial.mainRefs = remote ? [branch, options.base] : [branch]
+    }
+    put('.kime/config.json', `${JSON.stringify(initial, null, 2)}\n`)
+    config = merge(DEFAULTS, initial)
+    notes.push(
+      detected.node
+        ? `Node project (${detected.node.packageManager}${detected.node.workspaces ? ', workspaces' : ''}); verify runs package.json scripts${detected.node.scripts.length > 0 ? `: ${detected.node.scripts.join(', ')}` : ''}.`
+        : 'No package.json: fill in verify.full (and codeFiles for your language) in .kime/config.json.'
+    )
+    notes.push(`Branch base: ${(initial.baseRefs as string[]).join(' or ')}.`)
+  } else {
+    config = merge(DEFAULTS, existingConfig)
+    if (options.base !== undefined) {
+      notes.push('--base ignored: .kime/config.json exists; edit baseRefs and mainRefs there.')
+    }
+  }
+
+  // Decision records: templates once; the records are never touched.
+  createIfMissing('.kime/decisions/README.md', readFileSync(path.join(TEMPLATES, 'decisions', 'README.md'), 'utf8'))
+  createIfMissing('.kime/decisions/TEMPLATE.md', readFileSync(path.join(TEMPLATES, 'decisions', 'TEMPLATE.md'), 'utf8'))
+  for (const folder of ['confirmed', 'pending']) {
+    if (!existsSync(path.join(target, '.kime', 'decisions', folder))) {
+      put(`.kime/decisions/${folder}/.gitkeep`, '')
+    }
+  }
+
+  // Canonical instructions, and each agent's pointer to them.
+  editSection('.kime/AGENTS.md', canonicalInstructions(config, agents))
+  const wantsClaude = agents.includes('claude')
+  const claudeFile = visibility === 'local' ? 'CLAUDE.local.md' : 'CLAUDE.md'
+  const otherClaudeFile = visibility === 'local' ? 'CLAUDE.md' : 'CLAUDE.local.md'
+  editSection(claudeFile, wantsClaude ? claudePointer() : undefined)
+  editSection(otherClaudeFile, undefined)
+  const settingsFile = visibility === 'local' ? '.claude/settings.local.json' : '.claude/settings.json'
+  const otherSettingsFile = visibility === 'local' ? '.claude/settings.json' : '.claude/settings.local.json'
+  editSettings(settingsFile, wantsClaude)
+  editSettings(otherSettingsFile, false)
+
+  let agentsMdLocal = false
+  if (agents.includes('agents-md')) {
+    if (visibility === 'local' && isTracked(target, 'AGENTS.md')) {
+      notes.push(
+        'AGENTS.md is tracked, so local mode leaves it alone: agents other than Claude will not find .kime/ until you point them at .kime/AGENTS.md yourself.'
+      )
+    } else {
+      editSection('AGENTS.md', agentsMdPointer())
+      agentsMdLocal = visibility === 'local'
+    }
+  } else if (visibility === 'tracked' || !isTracked(target, 'AGENTS.md')) {
+    editSection('AGENTS.md', undefined)
+  }
+
+  // Local mode: ignore Kime's files through the repo's own, untracked exclude file.
+  const exclude = path.join(gitCommonDir(target), 'info', 'exclude')
+  if (visibility === 'local') {
+    const entries = ['/.kime/', ...(wantsClaude ? ['/CLAUDE.local.md', '/.claude/settings.local.json'] : []), ...(agentsMdLocal ? ['/AGENTS.md'] : [])]
+    editSection(exclude, entries.join('\n'), HASH)
+  } else {
+    editSection(exclude, undefined, HASH)
+  }
+
+  return {
+    target,
+    visibility,
+    changes: changes.filter((change) => change.before !== change.after),
+    notes,
+    errors,
+  }
+}
+
+export function applyPlan(plan: InitPlan): void {
+  for (const change of plan.changes) {
+    mkdirSync(path.dirname(change.file), { recursive: true })
+    writeFileSync(change.file, change.after)
+  }
+}
+
+function flagValue(args: string[], flag: string): string | undefined {
+  const index = args.indexOf(flag)
+  return index === -1 ? undefined : args[index + 1]
+}
+
+/** `kime init`; returns the exit code. */
+export function initCommand(args: string[], cwd: string = process.cwd()): number {
+  if (args.includes('--local') && args.includes('--tracked')) {
+    console.error('kime init: pass --local or --tracked, not both')
+    return 1
+  }
+  const agentsArg = flagValue(args, '--agents')
+  const agents = agentsArg?.split(',').map((agent) => agent.trim()) as Agent[] | undefined
+  const unknown = (agents ?? []).filter((agent) => !AGENTS.includes(agent))
+  if (unknown.length > 0) {
+    console.error(`kime init: unknown agent ${unknown.join(', ')}; known: ${AGENTS.join(', ')}`)
+    return 1
+  }
+  const plan = planInit(cwd, {
+    visibility: args.includes('--tracked') ? 'tracked' : args.includes('--local') ? 'local' : undefined,
+    agents,
+    base: flagValue(args, '--base'),
+  })
+  if (plan.errors.length > 0) {
+    for (const error of plan.errors) {
+      console.error(`kime init: ${error}`)
+    }
+    return 1
+  }
+  const isDryRun = args.includes('--dry-run')
+  console.log(`kime init (${plan.visibility}) in ${plan.target}${isDryRun ? ' (dry run: nothing written)' : ''}`)
+  for (const change of plan.changes) {
+    console.log(`  ${change.before === undefined ? 'create' : 'update'}  ${path.relative(plan.target, change.file)}`)
+  }
+  if (plan.changes.length === 0) {
+    console.log('  nothing to change: already set up')
+  }
+  for (const note of plan.notes) {
+    console.log(`note: ${note}`)
+  }
+  if (!isDryRun) {
+    applyPlan(plan)
+    console.log('Next: kime doctor')
+  }
+  return 0
+}
