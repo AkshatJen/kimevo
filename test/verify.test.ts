@@ -85,6 +85,14 @@ describe('changedSteps', () => {
     const steps = changedSteps(ROOT, ['apps/web/a.tsx', 'apps/api/b.ts'], config, hasPackageJson, scripts)
     expect(names(steps)).toEqual(['typecheck apps/api', 'test apps/api', 'typecheck apps/web', 'test apps/web'])
   })
+
+  it('adds the verify.full steps when code changed, once by name', () => {
+    const withFull = merge(DEFAULTS, {
+      verify: { full: [{ name: 'tsc', command: ['npx', 'tsc', '--noEmit'] }, { name: 'test apps/web', command: ['x'] }] },
+    })
+    expect(names(changedSteps(ROOT, ['apps/web/a.tsx'], withFull, hasPackageJson, scripts))).toEqual(['typecheck apps/web', 'test apps/web', 'tsc'])
+    expect(changedSteps(ROOT, ['README.md'], withFull, hasPackageJson, scripts)).toEqual([])
+  })
 })
 
 describe('suitesNotRun', () => {

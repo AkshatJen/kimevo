@@ -2,7 +2,7 @@
  * Runs the checks a change must pass before anyone (a person or an agent) calls it done:
  *
  *   kime verify                   every check, across the whole repo (`verify.full`)
- *   kime verify --changed         only the projects and tests this branch's changes touch
+ *   kime verify --changed         only the projects and tests this branch's changes touch, plus `verify.full`
  *   kime verify --with <suite>    also an opt-in suite (`verify.suites`), e.g. integration tests
  *
  * "This branch's changes" are the files that differ from where the branch left its base ref
@@ -120,7 +120,7 @@ export function changedSteps(
     const project = projectOf(file, hasPackageJson)
     byProject.set(project, [...(byProject.get(project) ?? []), file])
   }
-  return [...byProject]
+  const perProject = [...byProject]
     .sort(([a], [b]) => a.localeCompare(b))
     .flatMap(([project, projectFiles]) => {
       const configured = config.verify.projects[project]
@@ -128,6 +128,11 @@ export function changedSteps(
         ? stepsFromConfig(root, project, projectFiles, configured)
         : stepsFromScripts(root, project, projectFiles, readScripts(project), config.packageManager)
     })
+  // `verify.full` steps are the repo's own extra checks (a whole-repo tsc, say): they run whenever
+  // code changed, after the per-project steps, unless a step of the same name already ran.
+  const codeChanged = [...byProject.values()].flat()
+  const extras = codeChanged.length === 0 ? [] : stepsFromConfig(root, '', codeChanged, config.verify.full)
+  return [...perProject, ...extras.filter((step) => !perProject.some((each) => each.name === step.name))]
 }
 
 /**

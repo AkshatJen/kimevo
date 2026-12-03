@@ -147,27 +147,34 @@ export function touchedOntologyLines(kime: Kime, files: string[]): string[] {
   const changed = new Set(files)
   const ontology = ontologyOf(kime)
   const lines: string[] = []
-  const note = (kind: string, node: Described, anchors: string[], where = ''): void => {
-    for (const file of new Set(anchors.map((anchor) => parseAnchor(anchor).file))) {
-      if (changed.has(file)) {
-        lines.push(`- ${file}: ${kind} ${node.name}${where}`)
-      }
+  const hit = (anchors: string[]): string[] => [...new Set(anchors.map((anchor) => parseAnchor(anchor).file))].filter((file) => changed.has(file))
+  // One line per node: the changed files, and the states and transitions anchored there, by lifecycle.
+  const note = (kind: string, node: Described, files: string[], parts: string[] = []): void => {
+    if (files.length > 0) {
+      lines.push(`- ${[...new Set(files)].sort().join(', ')}: ${kind} ${node.name}${parts.length > 0 ? ` (${parts.join('; ')})` : ''}`)
     }
   }
   for (const entity of ontology.entities as Entity[]) {
-    note('entity', entity, entity.anchors)
-    for (const state of statesOf(entity)) {
-      note('entity', entity, state.anchors, ` (state ${state.id})`)
+    const files = hit(entity.anchors)
+    const parts: string[] = []
+    for (const lifecycle of entity.lifecycles) {
+      const states = lifecycle.states.filter((state) => hit(state.anchors).length > 0)
+      const transitions = lifecycle.transitions.filter((transition) => hit(transition.anchors).length > 0)
+      files.push(...states.flatMap((state) => hit(state.anchors)), ...transitions.flatMap((transition) => hit(transition.anchors)))
+      if (states.length > 0) {
+        parts.push(`${lifecycle.field} ${states.map((state) => state.id).join(', ')}`)
+      }
+      if (transitions.length > 0) {
+        parts.push(`${lifecycle.field} transitions ${[...new Set(transitions.map((transition) => transition.id))].join(', ')}`)
+      }
     }
-    for (const transition of transitionsOf(entity)) {
-      note('entity', entity, transition.anchors, ` (transition ${transition.id})`)
-    }
+    note('entity', entity, files, parts)
   }
   for (const integration of ontology.integrations) {
-    note('integration', integration, integration.anchors)
+    note('integration', integration, hit(integration.anchors))
   }
   for (const actor of ontology.actors) {
-    note('actor', actor, actor.anchors)
+    note('actor', actor, hit(actor.anchors))
   }
   return [...new Set(lines)]
 }

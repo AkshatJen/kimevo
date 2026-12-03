@@ -214,6 +214,23 @@ describe('ontology files in a repo', () => {
   it('lists the entries anchored to changed files, for the hooks', () => {
     const root = setUp()
     expect(touchedOntologyLines(load(root)!, ['src/payments.ts', 'src/other.ts'])).toEqual(['- src/payments.ts: entity Payment'])
+    write(
+      root,
+      '.kime/ontology/entities/order.yaml',
+      [
+        'id: order',
+        'name: Order',
+        'definition: A purchase.',
+        'anchors: [src/orders.ts#ORDER]',
+        'lifecycles:',
+        '  status:',
+        '    states: [{ id: open, anchors: [src/rules.ts#open] }, { id: paid, anchors: [src/rules.ts#paid] }]',
+        '    transitions: [{ id: pay, from: [open], to: paid, anchors: [src/rules.ts#pay] }]',
+        '  archived: { states: [{ id: 0 }, { id: 1, anchors: [src/rules.ts#archived] }] }',
+        '',
+      ].join('\n')
+    )
+    expect(touchedOntologyLines(load(root)!, ['src/rules.ts'])).toEqual(['- src/rules.ts: entity Order (status open, paid; status transitions pay; archived 1)'])
   })
 })
 

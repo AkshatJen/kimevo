@@ -31,8 +31,11 @@ function label(kime: Kime, absolute: string): string {
 }
 
 /** The absolute path of a record, from its label. */
+/** Where a record is: relative to the checkout when it is inside it, else absolute (local mode, from a worktree). */
 export function recordPath(kime: Kime, record: DecisionRecord): string {
-  return path.join(path.dirname(kime.kimeDir), record.file)
+  const absolute = path.join(path.dirname(kime.kimeDir), record.file)
+  const relative = path.relative(kime.repoRoot, absolute)
+  return relative.startsWith('..') || path.isAbsolute(relative) ? absolute : relative.split(path.sep).join('/')
 }
 
 export function readRecords(kime: Kime): DecisionRecord[] {
