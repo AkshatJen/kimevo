@@ -2,15 +2,35 @@
   "name": "kime",
   "version": "0.1.0",
   "description": "Keeps a repo's knowledge (rules, decisions, ontology) on disk and checked against the code, so coding agents read it instead of re-deriving it.",
-  "license": "UNLICENSED",
-  "private": true,
+  "keywords": [
+    "claude-code",
+    "ai-agents",
+    "agents-md",
+    "coding-agents",
+    "adr",
+    "decision-records",
+    "ontology",
+    "code-graph",
+    "cli"
+  ],
+  "author": "Akshat Jain (https://github.com/AkshatJen)",
+  "homepage": "https://github.com/AkshatJen/kime#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AkshatJen/kime.git"
+  },
+  "bugs": {
+    "url": "https://github.com/AkshatJen/kime/issues"
+  },
+  "license": "MIT",
   "bin": {
     "kime": "dist/cli.js"
   },
   "files": [
     "dist",
     "templates",
-    "plugin"
+    "plugin",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=20"
@@ -20,7 +40,8 @@
     "typecheck": "tsc --noEmit",
     "pretest": "npm run build",
     "test": "jest",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "typescript": "^5.6.3",

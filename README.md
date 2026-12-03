@@ -1,108 +1,159 @@
 # Kime
 
-Keeps a repo's knowledge on disk, and checks it against the code, so coding agents read it instead
-of re-deriving it from the code every session:
+Coding agents re-learn your repo every session: they read code to work out conventions, why things
+are the way they are, and what the domain words mean, and they get some of it wrong. Kime keeps that
+knowledge on disk, short enough to sit in every agent's context, and checks it against the code so it
+cannot quietly go stale.
 
-- **Decision records**: why the system is the way it is, one file per decision. Each record is anchored to
-  the code and tests it is about, so it fails a check when it goes stale.
-- **Verify gate**: the checks a change must pass, scoped to what the branch touches, run by a
-  Claude Code Stop hook before Claude calls the work done.
-- **PR guard**: keeps a branch to one small, single-domain PR.
-- **Agent-agnostic instructions**: one canonical `.kime/AGENTS.md`, with pointers from each
-  agent's own file (Claude Code, and agents that read `AGENTS.md`).
-- **Condensed rules**: `.kime/RULES.md`, short bullets that each cite their source doc or the tool
-  config enforcing them, inlined into `.kime/AGENTS.md` so every agent has them in context.
-- **Ontology**: the domain as people explain it (entities and their terms, lifecycles, actors,
-  integrations) in `.kime/ontology/*.yaml`, anchored to the code and checked like decisions. A term
-  table is inlined into `.kime/AGENTS.md`; `kime q <term>` gives the rest (code, tables, states and
-  transitions with who may trigger them, decisions about the same code). Format:
-  `templates/ontology/README.md`.
-- **Code graph**: extracted automatically from the code (files, imports resolved through tsconfig
-  paths and workspaces, exports, tables and columns from SQL, GraphQL/OpenAPI operations and the code
-  that implements them, tests), cached per checkout in its git dir and rebuilt when the code changes.
-  `kime impact <file | path#symbol>` (or `--changed`) lists the tests that reach a change, its
-  dependents, and the operations, tables, ontology entries and decisions involved; `kime q` also
-  answers table and operation names and says where an entity's code lives.
-- Planned: an MCP server.
+- **Rules**: `.kime/RULES.md`, short bullets an agent must follow. Each cites the doc, code or tool
+  config it comes from, and the check fails when that source disappears.
+- **Decision records**: why the system is the way it is, one file per decision, anchored to the code
+  and tests it is about.
+- **Ontology**: the domain as people explain it: entities and their terms, lifecycles (states,
+  transitions, who may trigger them), actors and external systems, anchored to the code.
+- **Code graph**: imports, exports, SQL tables, API operations (GraphQL, OpenAPI, Next.js routes) and
+  tests, extracted automatically, so `kime impact <file>` names the tests and records a change reaches.
+- **Verify gate and hooks**: in Claude Code, a Stop hook runs the repo's checks on what the branch
+  touches before Claude calls the work done, and asks it to review the records anchored to the code
+  it changed.
+- **One set of instructions for every agent**: a canonical `.kime/AGENTS.md`, pointed to from
+  `CLAUDE.md` and `AGENTS.md`.
 
-## Bootstrap the rules and seed decisions
+Kime does not write your knowledge for you. `kime bootstrap` has your coding agent draft it from the
+repo's own docs and code, and nothing is used until you review and accept it.
 
-```
-kime bootstrap                 # index instruction files, docs, tool configs (and for the ontology,
-                               # the code graph) into .kime/bootstrap/; --only rules,decisions,ontology
-                               # then an agent follows .kime/bootstrap/BRIEF.md (Claude: kime-bootstrap skill)
-kime bootstrap check           # the agent runs this until its drafts pass
-kime rules accept              # you: after reviewing .kime/RULES.draft.md
-kime decisions accept <n>      # you: per draft in .kime/decisions/drafts/ (or reject <n>)
-kime ontology accept <id>      # you: per entry in .kime/ontology/drafts/, or --all (or reject <id>)
+## Install
+
+```bash
+npm install -g kime
 ```
 
-Nothing drafted is used until you accept it. Caps: `rules.maxLines` (150), `bootstrap.maxDrafts`
-(15) and `bootstrap.maxEntities` (20) in `.kime/config.json`. `.kime/bootstrap/` is never committed.
+Node 20 or later, and git. Kime reads TypeScript and JavaScript code; other languages get the
+decision records, rules and ontology with a text fallback for anchors, but no code graph.
 
-## Set up a repo
+## Quick start
 
+```bash
+cd your-repo
+kime init          # set the repo up (safe to re-run); --tracked to commit .kime/, --dry-run to preview
+kime doctor        # check it is wired up
+kime bootstrap     # gather the repo's docs, configs and code graph for an agent to condense
 ```
-npm i -g kime            # or `npm link` in this repo
-kime init                # local (default) or --tracked; --agents claude,agents-md; --base <ref>; --dry-run
-kime doctor
+
+Then ask your coding agent to follow `.kime/bootstrap/BRIEF.md` (in Claude Code, the
+`kime-bootstrap` skill). It drafts rules, decision records and an ontology, and runs
+`kime bootstrap check` until they pass. It lists any docs that disagree with the code in
+`.kime/bootstrap/CONFLICTS.md` for you to settle. Review the drafts, then:
+
+```bash
+kime rules accept
+kime decisions accept <number>    # or reject <number>
+kime ontology accept <id>         # or --all, or reject <id>
+kime verify                       # every check, including the new records
 ```
 
-`kime init` detects the default branch and Node setup, never prompts, and is safe to re-run: it never
-touches `.kime/config.json` or decision records once they exist, and refreshes only what Kime owns
-(its marked sections, its hook entries, missing files).
+## Local or tracked
 
-| Visibility        | `.kime/`                                          | Claude                                          | Other agents                                   |
-| ----------------- | ------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------- |
-| local (default)   | main checkout, ignored via `.git/info/exclude`    | `CLAUDE.local.md` + `.claude/settings.local.json` | `AGENTS.md` if untracked (else skipped, with a note) |
-| tracked           | committed                                         | `CLAUDE.md` + `.claude/settings.json`             | `AGENTS.md`                                    |
+`kime init` sets a repo up in one of two modes. Switch by setting `visibility` in
+`.kime/config.json` and re-running `kime init`.
 
-To switch, set `visibility` in `.kime/config.json` and re-run `kime init`.
+| Mode            | `.kime/`                                              | Claude Code                                      | Other agents                                           |
+| --------------- | ----------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------ |
+| local (default) | in the main checkout, ignored via `.git/info/exclude` | `CLAUDE.local.md`, `.claude/settings.local.json` | `AGENTS.md` if not tracked (else skipped, with a note) |
+| tracked         | committed with the code                               | `CLAUDE.md`, `.claude/settings.json`             | `AGENTS.md`                                            |
 
-## Layout in a repo
+Local mode keeps Kime private to your machine; tracked mode shares it with the team. In local mode
+every worktree of the repo uses the main checkout's `.kime/`.
+
+`kime init` never prompts. Once they exist, it leaves `.kime/config.json`, your records, rules and
+ontology alone. It rewrites what Kime owns on every run: its marked sections in instruction files,
+its hook entries, and the format docs in `.kime/decisions/` and `.kime/ontology/`.
+
+## What it puts in a repo
 
 ```
 .kime/
-  config.json              # settings (see templates/config.example.json); merged over defaults
-  AGENTS.md                # canonical agent instructions (managed section)
+  config.json          settings, merged over the defaults (see templates/config.example.json)
+  AGENTS.md            canonical agent instructions, with RULES.md and the term table inlined
+  RULES.md             condensed rules, each citing its source
   decisions/
-    README.md TEMPLATE.md  # format (from templates/decisions/)
-    confirmed/  pending/
+    confirmed/         records whose code is on the main branch
+    pending/           records for work not merged yet
+    README.md TEMPLATE.md
+  ontology/
+    entities/<id>.yaml actors.yaml integrations.yaml
+    README.md
+  bootstrap/           drafts' working folder; never committed
 ```
-
-In local mode only the main checkout has `.kime/`, and every worktree uses it. A tracked `.kime/` in
-the checkout wins. `KIME_DIR` overrides both.
 
 ## Commands
 
 ```
 kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
-kime doctor
-kime verify [--changed] [--with <suite>]
-kime decisions check [--changed]
-kime decisions touched < files
-kime hook <stop|head-move|pr-guard>
-kime paths
+kime doctor                                check the setup is present, wired and sane
+kime verify [--changed] [--with <suite>]   the checks a change must pass
+kime q <term> [--json] [--drafts]          what a domain term means: its code, lifecycle, decisions
+kime impact <file|path#symbol>… | --changed [--json]
+                                           tests, dependents, tables, operations and records a change reaches
+kime graph build                           rebuild the code graph cache
+kime bootstrap [--only rules,decisions,ontology] | check
+kime rules check [--draft] | accept
+kime decisions check [--changed] | touched < files | accept|reject <number>
+kime ontology check | accept|reject <id> | --all
+kime hook <stop|head-move|pr-guard>        Claude Code hooks (hook input on stdin)
+kime paths                                 where Kime finds this repo's knowledge
 ```
+
+`kime verify` runs the repo's own checks (the `typecheck`, `lint` and `test` scripts of each
+`package.json`, plus `verify.full` in config), the decision and ontology checks, and a PR size
+check. `--changed` limits the project checks to what the branch touches.
 
 ## Claude Code hooks
 
-`kime init` writes these hooks into the repo's Claude settings; `plugin/` wires the same hooks as a
-Claude Code plugin instead. Each command skips silently where `kime` is not on `PATH`.
+`kime init` writes these into the repo's Claude Code settings. Each skips silently when `kime` is not
+on `PATH`, does nothing in a repo without `.kime/`, and lets the work go on if Kime itself fails.
 
-| Event                          | Hook        | Does                                                                |
-| ------------------------------ | ----------- | ------------------------------------------------------------------- |
-| Stop                           | `stop`      | runs `kime verify --changed`; blocks the stop on failure; then asks for a review of touched decision records |
-| SessionStart, UserPromptSubmit | `head-move` | after a pull, merge or checkout, lists the records to review and the pending records that are ready to confirm |
-| PreToolUse (Write/Edit)        | `pr-guard`  | denies edits past the size limit or into a second domain             |
+| Event                          | Hook        | Does                                                                                                                              |
+| ------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Stop                           | `stop`      | runs `kime verify --changed` and blocks the stop on failure; then asks Claude to review the records anchored to the code it changed |
+| SessionStart, UserPromptSubmit | `head-move` | after a pull, merge or checkout, lists the records to review                                                                      |
+| PreToolUse (Write, Edit)       | `pr-guard`  | stops edits that would push a branch past the size limit or into a second domain                                                  |
 
-Hooks do nothing in a repo without `.kime/`, and fail open if Kime itself breaks.
-`KIME_SKIP_VERIFY=1` / `KIME_SKIP_PR_SIZE=1` turn them off for a session.
+`KIME_SKIP_VERIFY=1` and `KIME_SKIP_PR_SIZE=1` turn them off for a session. Hooks run in the
+environment Claude Code starts them in: if you installed Node through a version manager, make sure
+`kime` is on the `PATH` Claude Code sees.
+
+The same hooks and the `kime-bootstrap` skill also ship as a Claude Code plugin in `plugin/`, for
+setups that prefer plugins over per-repo settings.
+
+## Configuration
+
+`.kime/config.json` is merged over the defaults: objects key by key, arrays replaced whole. The main
+settings:
+
+| Setting                     | Default                      | What it does                                                                          |
+| --------------------------- | ---------------------------- | ------------------------------------------------------------------------------------- |
+| `visibility`                | `local`                      | local or tracked, as above                                                            |
+| `baseRefs` / `mainRefs`     | detected                     | what a branch is compared with; the main branch                                       |
+| `verify.full`               | `[]`                         | extra checks, e.g. `{ "name": "typecheck", "command": ["npx", "tsc", "--noEmit"] }`   |
+| `verify.projects`           | `{}`                         | per-project steps for `--changed`; `{files}` expands to the changed files             |
+| `verify.suites`             | `{}`                         | opt-in suites for `--with`, e.g. integration tests                                    |
+| `size.warn` / `size.max`    | 400 / 600                    | changed lines before a warning / a block                                              |
+| `rules.maxLines`            | 150                          | cap on RULES.md                                                                       |
+| `ontology.variants`         | `[]`                         | variants (tenants, regions) that `only:` may name                                     |
+| `graph.sql` / `graph.tests` | detected / common test globs | where tables and tests come from                                                      |
+
+Environment: `KIME_DIR` points Kime at a specific `.kime/` folder.
 
 ## Develop
 
-```
+```bash
+git clone https://github.com/AkshatJen/kime && cd kime
 npm install
 npm run typecheck && npm test
-npm run build && npm link   # puts `kime` on PATH
+npm link            # puts your build of `kime` on PATH
 ```
+
+## License
+
+MIT

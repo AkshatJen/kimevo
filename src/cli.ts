@@ -12,8 +12,6 @@
  *   kime rules check [--draft] | accept        check RULES.md (or the draft); accept the draft
  *   kime q <term> [--json] [--drafts]          what a domain term means, its code, lifecycle, decisions
  *   kime ontology check | accept|reject <id>   check the curated ontology; act on a drafted entry
-  kime graph build                           rebuild the code's structural graph now
-  kime impact <file|path#symbol>… | --changed  what a change reaches: tests, ops, tables, entities
  *   kime graph build                           rebuild the code's structural graph now
  *   kime impact <file|path#symbol>… | --changed  what a change reaches: tests, ops, tables, entities
  *   kime hook <stop|head-move|pr-guard>        Claude Code hooks (read the hook input on stdin)
@@ -61,6 +59,9 @@ const USAGE = `kime: keeps a repo's knowledge on disk and checked against the co
   kime q <term> [--json] [--drafts]          what a domain term means, its code, lifecycle, decisions
   kime ontology check                        check the curated ontology against the code
   kime ontology accept|reject <id> | --all   act on a drafted ontology entry (from bootstrap)
+  kime impact <file|path#symbol>… | --changed [--json]
+                                             tests, dependents, tables, operations and records a change reaches
+  kime graph build                           rebuild the code graph cache and summarise it
   kime hook <stop|head-move|pr-guard>        Claude Code hooks (hook input on stdin)
   kime paths                                 where Kime finds this repo's knowledge
 
