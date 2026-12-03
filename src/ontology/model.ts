@@ -29,7 +29,11 @@ export type Described = {
   only: string[]
 }
 
-export type State = { id: string; definition?: string; anchors: string[]; only: string[] }
+/**
+ * `aliases`: other spellings of the same value the code accepts (`cancelled` for `canceled`).
+ * `ignoreCase`: the code accepts the value in any letter case (`Archived`, `ARCHIVED`).
+ */
+export type State = { id: string; definition?: string; aliases: string[]; ignoreCase: boolean; anchors: string[]; only: string[] }
 
 export type Transition = {
   id: string
@@ -44,8 +48,8 @@ export type Transition = {
   only: string[]
 }
 
-/** One status field of an entity and how it changes. `only` applies to all of it. */
-export type Lifecycle = { field: string; states: State[]; initial: string[]; transitions: Transition[]; only: string[] }
+/** One status field of an entity and how it changes. `only` and `ignoreCase` apply to all of it. */
+export type Lifecycle = { field: string; states: State[]; initial: string[]; transitions: Transition[]; only: string[]; ignoreCase: boolean }
 
 export type Entity = Described & {
   storedIn: string[]
@@ -105,9 +109,17 @@ function lifecycle(field: string, raw: Record<string, unknown>, isShorthand: boo
     field,
     // The shorthand sits at the top of the entity, where `only` is the entity's own.
     only: isShorthand ? [] : strings(raw.only),
+    ignoreCase: raw.ignoreCase === true,
     states: (Array.isArray(raw.states) ? raw.states : []).map((each) => {
       const state = record(each)
-      return { id: text(state.id), definition: text(state.definition) || undefined, anchors: strings(state.anchors), only: strings(state.only) }
+      return {
+        id: text(state.id),
+        definition: text(state.definition) || undefined,
+        aliases: strings(state.aliases),
+        ignoreCase: state.ignoreCase === true || raw.ignoreCase === true,
+        anchors: strings(state.anchors),
+        only: strings(state.only),
+      }
     }),
     initial: strings(raw.initial),
     transitions: (Array.isArray(raw.transitions) ? raw.transitions : []).map((each) => {
@@ -175,6 +187,22 @@ function list(file: string, label: string, problems: string[]): Described[] {
     return []
   }
   return parsed.map((each) => described(record(each)))
+}
+
+/** `actors.yaml` / `integrations.yaml` in `dir` that hold an empty list: better left out. */
+export function emptyListFiles(dir: string): string[] {
+  return ['actors.yaml', 'integrations.yaml'].filter((name) => {
+    const file = path.join(dir, name)
+    if (!existsSync(file)) {
+      return false
+    }
+    try {
+      const parsed: unknown = parse(readFileSync(file, 'utf8'))
+      return parsed === null || (Array.isArray(parsed) && parsed.length === 0)
+    } catch {
+      return false // reported as a parse problem
+    }
+  })
 }
 
 /** The ontology in `<kimeDir>/ontology/`, with `labelBase` the folder paths in messages are relative to. */

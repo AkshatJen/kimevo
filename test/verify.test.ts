@@ -1,5 +1,9 @@
-import { DEFAULTS, merge, type KimeConfig } from '../src/config'
-import { changedSteps, projectOf, type Step, stepsFromScripts, suitesNotRun } from '../src/verify'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { DEFAULTS, type KimeConfig, merge } from '../src/config'
+import { changedSteps, fullSteps, projectOf, type Step, stepsFromScripts, suitesNotRun } from '../src/verify'
 
 const ROOT = '/repo'
 const PROJECTS = new Set(['apps/api', 'apps/web', 'tools/explorer'])
@@ -106,5 +110,23 @@ describe('merge', () => {
     expect(merged.size.max).toBe(900)
     expect(merged.size.warn).toBe(DEFAULTS.size.warn)
     expect(merged.baseRefs).toEqual(['origin/develop'])
+  })
+})
+
+describe('fullSteps', () => {
+  it('runs the detected scripts plus verify.full, which replaces a step of the same name', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'kime-full-'))
+    try {
+      writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { lint: 'eslint .', test: 'vitest run' } }))
+      const config = merge(DEFAULTS, {
+        verify: { full: [{ name: 'typecheck', command: ['npx', 'tsc', '--noEmit'] }, { name: 'lint', command: ['npx', 'eslint', '--max-warnings=0', '.'] }] },
+      })
+      const steps = fullSteps(root, config)
+      expect(names(steps)).toEqual(['lint', 'test', 'typecheck'])
+      expect(commandOf(steps[0])).toEqual(['npx', 'eslint', '--max-warnings=0', '.'])
+      expect(commandOf(steps[1])).toEqual(['npm', 'run', 'test'])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

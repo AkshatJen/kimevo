@@ -8,8 +8,10 @@ import { graphqlOperations, openapiOperations } from '../src/graph/api'
 import { globToRegExp } from '../src/graph/glob'
 import { impactOf } from '../src/graph/impact'
 import { lookupStructure, placement } from '../src/graph/lookup'
+import { routeOperations } from '../src/graph/routes'
 import { applySql, type Table, tablesIn } from '../src/graph/sql'
 import { buildStructure, loadStructure, sqlFiles } from '../src/graph/structure'
+import { ddlStrings } from '../src/graph/typescript'
 import { applyPlan, planInit } from '../src/init/init'
 import { ontologyProblems } from '../src/ontology/command'
 import { loadOntology } from '../src/ontology/model'
@@ -221,5 +223,41 @@ describe('kime q with the graph', () => {
     ])
     expect(lookupStructure(structure, ontology, 'placeOrder')[0]).toMatchObject({ kind: 'operation', implementedIn: ['packages/app/src/orders.ts'], entities: ['order'] })
     expect(ontologyProblems(kime)).toEqual(['entity order: stored_in invoices: no such table in the repo\'s SQL'])
+  })
+})
+
+describe('file-based routes', () => {
+  it('names app-router methods and pages-router API files by their URL', () => {
+    expect(routeOperations('src/app/api/events/[id]/route.ts', ['GET', 'DELETE', 'dynamic']).map((op) => op.name)).toEqual(['GET /api/events/[id]', 'DELETE /api/events/[id]'])
+    expect(routeOperations('app/(shop)/@modal/cart/route.ts', ['POST'])[0]?.name).toBe('POST /cart')
+    expect(routeOperations('app/route.ts', ['GET'])[0]?.name).toBe('GET /')
+    expect(routeOperations('app/_lib/route.ts', ['GET'])).toEqual([])
+    expect(routeOperations('pages/api/users/index.ts', ['default'])[0]?.name).toBe('ANY /api/users')
+    expect(routeOperations('pages/about.tsx', ['default'])).toEqual([])
+    expect(routeOperations('apps/web/lib/route.ts', ['GET'])).toEqual([])
+  })
+})
+
+describe('DDL kept in code', () => {
+  it('reads CREATE TABLE from string and template literals only', () => {
+    const source = "// CREATE TABLE not_me (id int)\nconst a = `CREATE TABLE IF NOT EXISTS events (\n id INTEGER PRIMARY KEY, title TEXT, ${'x'} TEXT)`\nconst b = 'SELECT 1'\n"
+    expect(ddlStrings('db.ts', source)).toHaveLength(1)
+  })
+
+  it('gives a Next.js app with its schema in code its tables and routes', () => {
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-next-')))
+    roots.push(root)
+    git(root, 'init', '-q', '-b', 'main')
+    write(root, 'package.json', JSON.stringify({ name: 'web', dependencies: { next: '14' } }))
+    // The reset's DROP comes after the CREATE in the file but runs before it: code DDL ignores drops.
+    write(root, 'lib/db.ts', "export function init(db: any) { db.exec(`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, title TEXT)`) }\nexport function all(db: any) { return db.prepare('SELECT * FROM events').all() }\nexport function reset(db: any) { db.exec('DROP TABLE IF EXISTS events') }\n")
+    write(root, 'app/api/events/route.ts', "import { all } from '../../../lib/db'\nexport async function GET() { return all(null) }\nexport const dynamic = 'force-dynamic'\n")
+    write(root, 'tests/db.test.ts', "const t = 'CREATE TABLE scratch (id int)'\n")
+    applyPlan(planInit(root, {}))
+    const structure = buildStructure(load(root)!)
+    expect(structure.tables).toEqual([{ name: 'events', columns: ['id', 'title'], source: 'lib/db.ts' }])
+    expect(structure.files['lib/db.ts']?.tables).toEqual(['events'])
+    expect(structure.operations).toEqual([{ name: 'GET /api/events', kind: 'http', source: 'app/api/events/route.ts' }])
+    expect(structure.files['app/api/events/route.ts']?.resolvers).toEqual(['GET /api/events'])
   })
 })

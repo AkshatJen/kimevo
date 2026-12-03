@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { bootstrapCommand } from '../src/bootstrap/command'
+import { bootstrapCommand, checkProblems, conflictProblems } from '../src/bootstrap/command'
 import { classify, type Sources } from '../src/bootstrap/gather'
 import { type Kime, load } from '../src/config'
 import { checkCommand } from '../src/decisions/check'
@@ -48,13 +48,14 @@ describe('checkRules', () => {
   })
 
   it('rejects uncited rules, missing files, headings and symbols, and a file past the cap', () => {
-    const text = '- A.\n- B. (source: NOPE.md)\n- C. (source: GUIDE.md#Styling)\n- D. (enforced: src/orders.ts#voidOrder)\n'
+    const text = '- A.\n- B. (source: NOPE.md)\n- C. (source: GUIDE.md#Styling)\n- D. (enforced: src/orders.ts#voidOrder)\n- E. (enforced: src/orders.ts)\n'
     expect(checkRules('R', text, repo, 3)).toEqual([
-      'R: 4 lines, past the 3-line cap (rules.maxLines); condense it',
-      'R:1: cites nothing; add (source: path#heading) or (enforced: path)',
+      'R: 5 lines, past the 3-line cap (rules.maxLines); condense it',
+      'R:1: cites nothing; add (source: path#heading) or (enforced: path#setting)',
       'R:2: source NOPE.md: NOPE.md does not exist',
       'R:3: source GUIDE.md#Styling: GUIDE.md has no heading or bold term "Styling"',
-      'R:4: enforced src/orders.ts#voidOrder: src/orders.ts has no symbol "voidOrder"',
+      'R:4: enforced src/orders.ts#voidOrder: src/orders.ts does not contain "voidOrder"',
+      'R:5: enforced src/orders.ts: name the setting that enforces it, as src/orders.ts#<text in that file>',
     ])
   })
 })
@@ -246,6 +247,12 @@ describe('kime rules accept', () => {
   it('makes the checked draft RULES.md and inlines it for every agent', () => {
     const kime = setUp()
     write(kime.kimeDir, 'RULES.draft.md', RULES)
+    expect(bootstrapCommand(kime, ['check'])).toBe(1) // decisions and ontology drafted nothing, and say nothing
+    write(kime.kimeDir, 'bootstrap/SKIPPED.md', '## decisions\n\nNo source gives a reason for any choice.\n\n## ontology\n')
+    expect(checkProblems(kime, ['decisions', 'ontology'])).toEqual([
+      'ontology: nothing drafted; draft it, or say why under "## ontology" in .kime/bootstrap/SKIPPED.md',
+    ])
+    write(kime.kimeDir, 'bootstrap/SKIPPED.md', '## decisions\n\nNo source gives a reason.\n\n## Ontology\n\nNo domain code yet.\n')
     expect(bootstrapCommand(kime, ['check'])).toBe(0)
     expect(rulesCommand(kime, 'accept', [])).toBe(0)
     expect(existsSync(path.join(kime.kimeDir, 'RULES.draft.md'))).toBe(false)
@@ -272,6 +279,39 @@ describe('kime init re-run', () => {
     const root = kime.repoRoot
     applyPlan(planInit(root, { agents: ['agents-md'] }))
     expect(planInit(root, {}).changes).toEqual([])
-    expect(readFileSync(path.join(root, 'CLAUDE.local.md'), 'utf8')).not.toContain('kime')
+    expect(existsSync(path.join(root, 'CLAUDE.local.md'))).toBe(false) // it held only Kime's pointer
+  })
+})
+
+describe('CONFLICTS.md', () => {
+  it('needs both sides cited, each resolving; absent means none', () => {
+    const kime = setUp()
+    expect(conflictProblems(kime)).toEqual([])
+    write(
+      kime.kimeDir,
+      'bootstrap/CONFLICTS.md',
+      [
+        '# Conflicts',
+        '',
+        '- Design says paid orders are refunded; the code does nothing. (doc: docs/design.md#Orders) (code: src/orders.ts#cancelOrder)',
+        '- One side only. (doc: docs/design.md#Orders)',
+        '- Gone. (doc: docs/design.md#Refunds) (code: src/orders.ts#voidOrder)',
+        '',
+      ].join('\n')
+    )
+    expect(conflictProblems(kime)).toEqual([
+      '.kime/bootstrap/CONFLICTS.md:4: cite both sides, (doc: path#Heading) and (code: path#symbol)',
+      '.kime/bootstrap/CONFLICTS.md:5: doc docs/design.md#Refunds: docs/design.md has no heading or bold term "Refunds"',
+      '.kime/bootstrap/CONFLICTS.md:5: code src/orders.ts#voidOrder: src/orders.ts has no symbol "voidOrder"',
+    ])
+  })
+
+  it('is asked for in the brief, which also names the verify steps', () => {
+    const kime = setUp()
+    expect(bootstrapCommand(kime, [])).toBe(0)
+    const brief = readFileSync(path.join(kime.kimeDir, 'bootstrap/BRIEF.md'), 'utf8')
+    expect(brief).toContain('`.kime/bootstrap/CONFLICTS.md`')
+    expect(brief).toContain("repo's own checks:\ntest)")
+    expect(brief).toContain('is a rule, not a decision')
   })
 })

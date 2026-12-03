@@ -6,8 +6,9 @@ import path from 'node:path'
 import { bootstrapCommand, checkProblems } from '../src/bootstrap/command'
 import { type Kime, load } from '../src/config'
 import { applyPlan, planInit } from '../src/init/init'
-import { ontologyOf } from '../src/ontology/command'
-import { checkOntologyDrafts, draftsCommand, loadDrafts } from '../src/ontology/drafts'
+import { ontologyOf, queryCommand } from '../src/ontology/command'
+import { checkOntologyDrafts, draftsCommand, draftsDir, loadDrafts } from '../src/ontology/drafts'
+import { emptyListFiles } from '../src/ontology/model'
 
 function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' })
@@ -122,7 +123,7 @@ describe('kime bootstrap --only ontology', () => {
     expect(brief).toContain('## 2. Check, then hand over')
     expect(brief).not.toContain('RULES.draft.md`, then')
     expect(bootstrapCommand(kime, ['check'])).toBe(0) // no RULES.draft.md needed
-    expect(checkProblems(kime, ['rules'])).toEqual(['.kime/RULES.draft.md does not exist'])
+    expect(checkProblems(kime, ['rules'])).toEqual(['rules: nothing drafted; draft it, or say why under "## rules" in .kime/bootstrap/SKIPPED.md'])
     expect(bootstrapCommand(kime, ['--only', 'rules,nope'])).toBe(1)
   })
 })
@@ -139,5 +140,35 @@ describe('drafts that share an id across kinds', () => {
     expect(draftsCommand(kime, 'accept', '--all')).toBe(0)
     expect(ontologyOf(kime).actors.map((actor) => actor.id)).toEqual(['customer', 'clerk', 'order'])
     expect(ontologyOf(kime).entities.map((entity) => entity.id)).toEqual(['invoice', 'order'])
+  })
+})
+
+describe('empty list files', () => {
+  it('are named so they can be deleted', () => {
+    const kime = setUp()
+    write(kime.kimeDir, 'ontology/drafts/integrations.yaml', '[]\n')
+    write(kime.kimeDir, 'ontology/actors.yaml', '')
+    expect(emptyListFiles(draftsDir(kime))).toEqual(['integrations.yaml'])
+    expect(emptyListFiles(path.join(kime.kimeDir, 'ontology'))).toEqual(['actors.yaml'])
+  })
+})
+
+describe('kime q --drafts', () => {
+  it('finds a drafted entity only when asked, and marks it as a draft', () => {
+    const kime = setUp()
+    const out: string[] = []
+    const log = jest.spyOn(console, 'log').mockImplementation((line: string) => void out.push(line))
+    try {
+      expect(queryCommand(kime, ['invoice'])).toBe(1)
+      expect(out.join('\n')).not.toContain('[draft')
+      out.length = 0
+      expect(queryCommand(kime, ['invoice', '--drafts'])).toBe(0)
+      expect(out.join('\n')).toMatch(/^\[draft: not reviewed yet; agents do not rely on it\]\nEntity: Invoice \(invoice\)/)
+      out.length = 0
+      expect(queryCommand(kime, ['customer', '--drafts'])).toBe(0) // live: no mark
+      expect(out.join('\n')).not.toContain('[draft')
+    } finally {
+      log.mockRestore()
+    }
   })
 })

@@ -62,7 +62,7 @@ export function find(ontology: Ontology, term: string): Match[] {
   }
   if (matches.length === 0) {
     for (const entity of ontology.entities) {
-      if (statesOf(entity).some((state) => norm(state.id) === wanted)) {
+      if (statesOf(entity).some((state) => [state.id, ...state.aliases].some((spelling) => norm(spelling) === wanted))) {
         matches.push({ kind: 'entity', node: entity, via: 'state' })
       } else if (transitionsOf(entity).some((transition) => norm(transition.id) === wanted)) {
         matches.push({ kind: 'entity', node: entity, via: 'transition' })
@@ -185,7 +185,7 @@ export function renderText(result: Answer): string {
     lines.push(`Lifecycle${named ? ` of ${field}` : ''}${initial.length > 0 ? ` (initial: ${initial.join(', ')})` : ''}${onlyTag(only)}:`)
     for (const state of states) {
       lines.push(
-        `  ${state.id}${state.definition ? `: ${state.definition}` : ''}${onlyTag(state.only)}${state.anchors.length > 0 ? `  [${state.anchors.join(', ')}]` : ''}`
+        `  ${state.id}${state.aliases.length > 0 ? ` (also ${state.aliases.join(', ')})` : ''}${state.ignoreCase ? ' (any case)' : ''}${state.definition ? `: ${state.definition}` : ''}${onlyTag(state.only)}${state.anchors.length > 0 ? `  [${state.anchors.join(', ')}]` : ''}`
       )
     }
     if (transitions.length > 0) {

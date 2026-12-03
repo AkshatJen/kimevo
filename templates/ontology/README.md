@@ -20,6 +20,7 @@ integrations.yaml    external systems: a list
 them; `kime ontology accept <id>` (or `--all`) checks one against this ontology and the code and
 moves it in, bringing the drafted actors and integrations an entity needs; `reject <id>` deletes it.
 A bare id means the entity, else the actor, else the integration; `actor:<id>` names one kind.
+`kime q <term> --drafts` also searches the drafts, marking what it finds there.
 
 ## An entity
 
@@ -37,8 +38,9 @@ relations:                           # belongs_to | has_many | part_of | uses | 
   - { type: belongs_to, target: patient }   # another entity
   - { type: uses, target: payments }        # or an integration
 states:                              # the lifecycle of its `status` field
-  - { id: booked, definition: Held, awaiting payment, anchors: [] }
-  - { id: confirmed }
+  - { id: booked, definition: "Held, awaiting payment", anchors: [] }   # quote text with commas in { }
+  - { id: confirmed, ignoreCase: true }     # any letter case counts (Confirmed, CONFIRMED)
+  - { id: cancelled, aliases: [canceled] }  # other spellings the code accepts for this value
   - { id: rescheduled, only: [de] }
 initial: [booked]
 transitions:
@@ -59,11 +61,17 @@ transitions:
 An entity with more than one status field describes each under `lifecycles:` instead of the
 top-level `states` / `initial` / `transitions` (which mean `lifecycles.status`); not both. A
 lifecycle that exists in one variant only takes `only:`; its states and transitions inherit it.
-`initial: []` suits a status that stays empty until something sets it:
+`initial: []` suits a status with no single starting value (empty until set, or each record
+loaded with its own). A value that only a schema, a type or seed data defines is still a state:
+anchor it where it is defined. Data the code never changes keeps its states with `transitions: []`:
+
+A flag field's states are its values, `0` / `1` or `true` / `false`. `ignoreCase: true` on a
+lifecycle applies to all its states.
 
 ```yaml
 lifecycles:
   status:            { states: [...], initial: [...], transitions: [...] }
+  archived:          { states: [{ id: 0 }, { id: 1 }], initial: [0], transitions: [] }
   emailVerification: { states: [{ id: unverified }, { id: verified }], initial: [unverified], transitions: [] }
   ihiStatus:         { only: [au], states: [...], initial: [], transitions: [...] }
 ```
@@ -96,13 +104,15 @@ an enum member. A plain `#confirm` matches any declaration or key of that name i
   anchors: [src/payments/client.ts]
 ```
 
+Leave `actors.yaml` / `integrations.yaml` out while they would be empty; the check warns on an empty one.
+
 ## What the check enforces
 
 - Entity, actor and integration ids are kebab-case and unique within their kind: an actor may share
   an entity's id (`patient` the record and `patient` acting). Every entry has a definition.
-- Status fields, states and transitions are identifiers. Use the code's own names
-  (`paymentInitiated`, `no_show`): the check cannot tell whether a state exists in the code; only
-  anchors are checked against it.
+- Status fields, states, their aliases and transitions are identifiers (a state may be a flag's
+  value), and a spelling names one state, in any case under `ignoreCase`. Use the code's own names (`paymentInitiated`, `no_show`): the check cannot tell whether a
+  state exists in the code; only anchors are checked against it.
 - `only:` names variants declared in `ontology.variants` in config.
 - Anchors (`path#symbol`) and path sources (`path#heading`) resolve, as in decision records.
 - Every entity has an anchor, and so does every transition.

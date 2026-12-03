@@ -79,11 +79,16 @@ export function parseRecord(file: string, text: string): DecisionRecord {
   return { id, file, title: heading ? heading.slice(2).trim() : '', fields }
 }
 
+/** A front-matter list: block items, an inline `[a, b]` (`[]` is empty), or one bare value. */
 export function listOf(value: string | string[] | undefined): string[] {
   if (value === undefined || value === '' || value === 'none') {
     return []
   }
-  return Array.isArray(value) ? value : [value]
+  if (Array.isArray(value)) {
+    return value
+  }
+  const inline = /^\[(.*)\]$/.exec(value)
+  return inline ? (inline[1] ?? '').split(',').map((item) => item.trim()).filter((item) => item !== '') : [value]
 }
 
 /** Splits `path#symbol` (the symbol is optional). */
@@ -119,7 +124,10 @@ function frontMatterProblems(record: DecisionRecord, folders: readonly string[])
       problems.push(`missing "${key}"`)
     }
   }
-  const { status, type } = record.fields
+  const { status, type, decided } = record.fields
+  if (typeof decided === 'string' && !/^(\d{4}-\d{2}-\d{2}|unknown)$/.test(decided)) {
+    problems.push(`decided "${decided}" must be a date (YYYY-MM-DD) or unknown`)
+  }
   if (typeof status === 'string' && !STATUSES.includes(status)) {
     problems.push(`status "${status}" is not one of ${STATUSES.join(', ')}`)
   }

@@ -16,11 +16,18 @@ import path from 'node:path'
 import type { Kime } from '../config'
 import { checkDrafts, nextNumber, readDrafts } from '../decisions/drafts'
 import { loadStructure } from '../graph/structure'
-import { checkOntologyDrafts, loadDrafts } from '../ontology/drafts'
+import { checkOntologyDrafts, draftsDir, loadDrafts } from '../ontology/drafts'
+import { emptyListFiles, ONTOLOGY_DIR, ONTOLOGY_DRAFTS } from '../ontology/model'
 import { RULES_DRAFT, rulesProblems } from '../rules/command'
+import { citationProblem, parseRules } from '../rules/rules'
+import { fullSteps } from '../verify'
 import { gather, type Sources } from './gather'
 
 export const BOOTSTRAP_DIR = 'bootstrap'
+/** Where the agent says why a part produced nothing: `## <part>` and a reason. */
+export const SKIPPED = 'SKIPPED.md'
+/** Where the agent lists docs the code contradicts, for the user to settle. A review aid, never inlined. */
+export const CONFLICTS = 'CONFLICTS.md'
 export const PARTS = ['rules', 'decisions', 'ontology'] as const
 export type Part = (typeof PARTS)[number]
 
@@ -42,11 +49,17 @@ function rulesSection(kime: Kime, sources: Sources): string[] {
     `- Short imperative bullets (\`- \`), grouped under \`## Topic\` headings; at most ${kime.config.rules.maxLines} lines in all.`,
     '- Keep what an agent must follow when changing code here: conventions, constraints, workflow,',
     '  where things go, what never to do. Leave out setup steps, history, and what the code makes obvious.',
-    '- Every bullet cites where it comes from: `(source: path#Heading)` for a doc, `(enforced: path)`',
-    '  for a tool config that enforces it. The heading may be its text, as written, or its GitHub slug',
-    '  (`#rules-for-new-code`); a file with no fitting heading is cited by path alone. A bullet may',
+    '- Every bullet cites where it comes from: `(source: path#Heading)` for a doc, and',
+    '  `(enforced: path#setting)` for a tool config that enforces it, where `setting` is text copied',
+    '  from that file as written: the setting itself (`package.json#"test": "vitest run"`,',
+    '  `tsconfig.json#"strict": true`). The heading may be its text, as written, or its GitHub slug',
+    '  (`#rules-for-new-code`); a doc with no fitting heading is cited by path alone. A bullet may',
     '  carry several citations. When a doc states a rule and a tool also enforces it, cite both.',
+    '  The check proves only that citations resolve, not that they support the bullet: cite only what does.',
     '- A rule a tool already enforces is one short bullet citing that config, not a restatement of it.',
+    '- Behaviour no doc states but the code holds and a test pins (a filter, a fail-safe) may be a rule',
+    '  too: cite the code as `(source: path#symbol)` and the test file as `(source: path)`. Never restate',
+    '  what reading the code makes obvious.',
     '- Never invent a rule. Instruction files come first.',
     `- Instruction files: ${instructionList}.`,
   ]
@@ -57,15 +70,18 @@ function decisionsSection(kime: Kime, next: string): string[] {
     `Draft up to ${kime.config.bootstrap.maxDrafts} decision records in \`.kime/decisions/drafts/\``,
     '',
     '- Only choices whose reasons a source states: an alternative rejected, a constraint, an incident.',
+    '  A code comment that gives the reason is a source: cite it in `sources` as `path#symbol`. A choice',
+    '  the code makes without saying why (a comment that only says what it does) is a rule, not a decision.',
     '  Most valuable first: decisions a change could silently break.',
     `- Copy \`.kime/decisions/TEMPLATE.md\`; the format is in \`.kime/decisions/README.md\`. Number them from`,
     `  ${next} upward (\`${next}-kebab-case-title.md\`), with \`status: proposed\`.`,
-    '- Anchors must name real files and symbols; evidence must name real tests. Cite the doc and',
-    '  heading each comes from in `sources`, as `path#Heading` (checked like a rule citation).',
+    '- Anchors must name real files and symbols; evidence must name real tests, a parameterised one',
+    '  (`it.each`) by its title as written, placeholders included (`hides it in the %s view`). Cite the',
+    '  doc and heading each comes from in `sources`, as `path#Heading` (checked like a rule citation).',
     '  Write "Not recorded" for any reason the sources do not give.',
-    '- `decided:` is the date the source states. If it states none, use the date of the commit that',
-    '  added the cited section: `git log -S "<a phrase from it>" --format=%as --reverse -- <path> | head -1`.',
-    '  Never guess a date.',
+    '- `decided:` is the date a source states, or the date of a commit that clearly made the choice',
+    '  (its message or diff says so). Otherwise `unknown`: the commit that added a doc dates the doc,',
+    '  not the decision. Never guess a date.',
     '- Skip decisions an existing record in `confirmed/` or `pending/` already covers.',
   ]
 }
@@ -86,6 +102,11 @@ function ontologySection(kime: Kime): string[] {
     '- Lifecycles come from the code: status values and state machines, with the code\'s own names for',
     '  states and transitions. Anchor each transition to where the code enforces it, and list as its',
     '  actors only those the code allows. Leave out any state or transition the code does not show.',
+    '- An entity whose states the code never changes (read-only or seeded data) keeps its states with',
+    '  `transitions: []`: do not invent transitions or actors to fill it in.',
+    '- A value that only a schema, a type or seed data defines is still a state the code shows: anchor',
+    '  it where it is defined. Other spellings the code accepts for it go in its `aliases`.',
+    '- With no actors or integrations to draft, leave `actors.yaml` / `integrations.yaml` out.',
   ]
 }
 
@@ -98,13 +119,18 @@ export function brief(kime: Kime, sources: BootstrapSources, next: string): stri
     'Condense this repo\'s knowledge into files coding agents keep in context. Work only from the',
     'sources indexed in `.kime/bootstrap/sources.json` (instruction files, docs biggest first, tool',
     `configs${sources.graph ? ', and a summary of the code graph' : ''}) and the code itself; read each file's text`,
-    'yourself. Do not edit any file outside `.kime/`.',
+    'yourself. Do not edit any file outside `.kime/`. You may run `kime verify` (the repo\'s own checks:',
+    `${verifyList(kime)}) to confirm what the code does; tell the user about any file they create or change.`,
     '',
     '- Use only those sources: not your memory, earlier conversations or other context. If you know',
     '  something relevant that no source says, tell the user instead of writing it down.',
-    '- A doc that marks itself superseded, outdated or work in progress is not a source. Where docs',
-    '  contradict each other or the code, do not settle it yourself: leave the point out and list the',
-    '  conflict for the user.',
+    '- A doc that marks itself superseded, outdated or work in progress is not a source. A doc that only',
+    '  hints it may be stale ("not re-read since …") is still one, but name it to the user as possibly stale.',
+    '- Where docs contradict each other or the code, do not settle it yourself: leave the point out of',
+    `  the drafts and list it in \`.kime/${BOOTSTRAP_DIR}/${CONFLICTS}\`, one bullet each: what each side says,`,
+    '  citing both sides, `(doc: path#Heading)` and `(code: path#symbol)` (or two `doc:`s). The check resolves them.',
+    `- A part that yields nothing the sources support is fine: say why under \`## <part>\` in`,
+    `  \`.kime/${BOOTSTRAP_DIR}/${SKIPPED}\` (parts: ${parts.join(', ')}), or the check fails.`,
   ]
   const sections: string[][] = [
     ...(parts.includes('rules') ? [rulesSection(kime, sources)] : []),
@@ -120,7 +146,7 @@ export function brief(kime: Kime, sources: BootstrapSources, next: string): stri
     'Check, then hand over',
     '',
     '- Run `kime bootstrap check` until it passes.',
-    '- Tell the user what you drafted, what you left out, the conflicts you found between sources, and',
+    `- Tell the user what you drafted, what you left out, the conflicts (\`${CONFLICTS}\`) to settle, and`,
     `  that nothing is used until they review it: ${review.join('; ')}.`,
     ...(kime.config.visibility === 'local' ? ['- `.kime/` is private to this machine: never mention it in commits, PRs or tracked files.'] : []),
   ])
@@ -175,16 +201,78 @@ function lastParts(kime: Kime): Part[] {
   return parts && parts.length > 0 ? parts : [...PARTS]
 }
 
+/** The steps `kime verify` runs, named for the brief. */
+function verifyList(kime: Kime): string {
+  const steps = fullSteps(kime.repoRoot, kime.config).map((step) => step.name)
+  return steps.length > 0 ? steps.join(', ') : 'none configured'
+}
+
+/** Problems with `CONFLICTS.md`: each bullet cites two sides, `doc:` / `code:`, that resolve. */
+export function conflictProblems(kime: Kime): string[] {
+  const file = path.join(kime.kimeDir, BOOTSTRAP_DIR, CONFLICTS)
+  if (!existsSync(file)) {
+    return []
+  }
+  const label = `.kime/${BOOTSTRAP_DIR}/${CONFLICTS}`
+  const repo = { exists: (each: string) => existsSync(path.join(kime.repoRoot, each)), read: (each: string) => readFileSync(path.join(kime.repoRoot, each), 'utf8') }
+  return parseRules(readFileSync(file, 'utf8'), ['doc', 'code']).flatMap((conflict) => [
+    ...(conflict.citations.length < 2 ? [`${label}:${conflict.line}: cite both sides, (doc: path#Heading) and (code: path#symbol)`] : []),
+    ...conflict.citations.flatMap((citation) => {
+      const problem = citationProblem(citation.ref, repo)
+      return problem === undefined ? [] : [`${label}:${conflict.line}: ${citation.kind} ${citation.ref}: ${problem}`]
+    }),
+  ])
+}
+
+/** The parts `SKIPPED.md` gives a reason for: a `## <part>` heading followed by some text. */
+export function skippedParts(kime: Kime): Part[] {
+  const file = path.join(kime.kimeDir, BOOTSTRAP_DIR, SKIPPED)
+  if (!existsSync(file)) {
+    return []
+  }
+  const sections = readFileSync(file, 'utf8').split(/^##\s+/m).slice(1)
+  return sections
+    .map((section) => {
+      const [heading = '', ...body] = section.split('\n')
+      return { part: heading.trim().toLowerCase(), reason: body.join('\n').trim() }
+    })
+    .filter((each) => each.reason !== '' && (PARTS as readonly string[]).includes(each.part))
+    .map((each) => each.part as Part)
+}
+
+/** Whether a part produced any drafts. */
+function drafted(kime: Kime, part: Part): boolean {
+  if (part === 'rules') {
+    return existsSync(path.join(kime.kimeDir, RULES_DRAFT))
+  }
+  if (part === 'decisions') {
+    return readDrafts(kime).length > 0
+  }
+  const drafts = loadDrafts(kime)
+  return drafts.entities.length + drafts.actors.length + drafts.integrations.length > 0
+}
+
 export function checkProblems(kime: Kime, parts: Part[]): string[] {
+  const skipped = skippedParts(kime)
+  const empty = parts.filter((part) => !drafted(kime, part))
   return [
-    ...(parts.includes('rules') ? rulesProblems(kime, RULES_DRAFT) : []),
+    ...empty
+      .filter((part) => !skipped.includes(part))
+      .map((part) => `${part}: nothing drafted; draft it, or say why under "## ${part}" in .kime/${BOOTSTRAP_DIR}/${SKIPPED}`),
+    ...(parts.includes('rules') && !empty.includes('rules') ? rulesProblems(kime, RULES_DRAFT) : []),
     ...(parts.includes('decisions') ? checkDrafts(kime) : []),
     ...(parts.includes('ontology') ? checkOntologyDrafts(kime) : []),
+    ...conflictProblems(kime),
   ]
 }
 
 function checkCommand(kime: Kime): number {
   const parts = lastParts(kime)
+  if (parts.includes('ontology')) {
+    for (const name of emptyListFiles(draftsDir(kime))) {
+      console.warn(`warning: .kime/${ONTOLOGY_DIR}/${ONTOLOGY_DRAFTS}/${name} is empty; delete it`)
+    }
+  }
   const problems = checkProblems(kime, parts)
   if (problems.length > 0) {
     console.error(`${problems.length} problem(s) in the bootstrap drafts:`)
@@ -211,6 +299,11 @@ function checkCommand(kime: Kime): number {
   console.log(`${drafted.join('; ')}: all check out. Review them, then:`)
   for (const each of next) {
     console.log(`  ${each}`)
+  }
+  const conflicts = path.join(kime.kimeDir, BOOTSTRAP_DIR, CONFLICTS)
+  if (existsSync(conflicts)) {
+    const count = parseRules(readFileSync(conflicts, 'utf8'), ['doc', 'code']).length
+    console.log(`\n${count} conflict(s) between docs and code to settle: .kime/${BOOTSTRAP_DIR}/${CONFLICTS}`)
   }
   return 0
 }

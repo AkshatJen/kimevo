@@ -1,6 +1,7 @@
 import { declaredSymbols, hasSymbol, hasTestTitle, testTitles } from '../src/decisions/anchors'
 import {
   checkRecords,
+  listOf,
   overdueRecords,
   parseRecord,
   pendingSkipped,
@@ -124,6 +125,13 @@ describe('checkRecords', () => {
     ])
   })
 
+  it('takes a decided date or unknown, nothing else', () => {
+    expect(check(VALID.replace('2026-04-01', 'unknown'))).toEqual([])
+    expect(check(VALID.replace('2026-04-01', 'YYYY-MM-DD'))).toEqual([
+      'decisions/confirmed/0001-cancel.md: decided "YYYY-MM-DD" must be a date (YYYY-MM-DD) or unknown',
+    ])
+  })
+
   it('accepts a decision without evidence', () => {
     expect(check(WITHOUT_EVIDENCE.replace('type: invariant', 'type: decision'))).toEqual([])
   })
@@ -243,5 +251,15 @@ describe('language fallback', () => {
     expect(hasSymbol('a.py', 'def cancel_order():', 'void_order')).toBe(false)
     expect(hasTestTitle('test_orders.py', 'def test_refunds_paid_order():', 'test_refunds_paid_order')).toBe(true)
     expect(hasTestTitle('a.test.ts', "// refunds a paid order", 'refunds a paid order')).toBe(false)
+  })
+})
+
+describe('listOf', () => {
+  it('reads block lists, inline lists, an empty [] and none', () => {
+    expect(listOf(['a', 'b'])).toEqual(['a', 'b'])
+    expect(listOf('[]')).toEqual([])
+    expect(listOf('[a.ts, b.ts]')).toEqual(['a.ts', 'b.ts'])
+    expect(listOf('none')).toEqual([])
+    expect(listOf('a.ts')).toEqual(['a.ts'])
   })
 })

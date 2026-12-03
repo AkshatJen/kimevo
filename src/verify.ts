@@ -130,15 +130,18 @@ export function changedSteps(
     })
 }
 
-/** Every check across the repo: `verify.full`, or the root package.json's typecheck, lint and test. */
+/**
+ * Every check across the repo: the root package.json's typecheck, lint and test, then `verify.full`.
+ * A `verify.full` step named like a detected one replaces it in place.
+ */
 export function fullSteps(root: string, config: KimeConfig): Step[] {
-  if (config.verify.full.length > 0) {
-    return stepsFromConfig(root, '', [], config.verify.full)
-  }
   const scripts = scriptsOf(root, '')
-  return (['typecheck', 'lint', 'test'] as const)
+  const detected: Step[] = (['typecheck', 'lint', 'test'] as const)
     .filter((script) => scripts[script])
     .map((script) => ({ name: script, cwd: root, command: run(config.packageManager, script) }))
+  const configured = stepsFromConfig(root, '', [], config.verify.full)
+  const replaced = detected.map((step) => configured.find((each) => each.name === step.name) ?? step)
+  return [...replaced, ...configured.filter((step) => !detected.some((each) => each.name === step.name))]
 }
 
 /** Suites not asked for that the change may affect: worth telling the user they did not run. */

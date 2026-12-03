@@ -50,7 +50,7 @@ function isTracked(root: string, file: string): boolean {
   return git(root, ['ls-files', '--', file]).trim() !== ''
 }
 
-function setupFindings(kime: Kime, kimeOnPath: string | undefined): Finding[] {
+function setupFindings(kime: Kime, kimeOnPath: string | null): Finding[] {
   const home = path.dirname(kime.kimeDir)
   const findings = [
     kimeOnPath
@@ -192,7 +192,8 @@ function configFindings(kime: Kime): Finding[] {
   return findings
 }
 
-export function diagnose(kime: Kime, kimeOnPath: string | undefined = onPath('kime')): Finding[] {
+/** `kimeOnPath`: where kime is on PATH, or null when it is not (default: look it up). */
+export function diagnose(kime: Kime, kimeOnPath: string | null = onPath('kime') ?? null): Finding[] {
   return [...setupFindings(kime, kimeOnPath), ...wiringFindings(kime), ...configFindings(kime)]
 }
 

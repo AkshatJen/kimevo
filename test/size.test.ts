@@ -98,6 +98,14 @@ describe('changedLines', () => {
   })
 })
 
+describe('ignoredPaths', () => {
+  it('leave knowledge and agent files out of the count', () => {
+    const numstat = '10\t0\tsrc/a.ts\n126\t0\t.kime/ontology/README.md\n43\t0\t.claude/settings.json\n5\t0\tdocs/.kime/x.ts\n'
+    expect(changedLines(numstat, sizeRules(DEFAULTS))).toBe(15)
+    expect(changedLines(numstat, sizeRules({ ...DEFAULTS, ignoredPaths: [] }))).toBe(184)
+  })
+})
+
 describe('sizeVerdict', () => {
   it('warns past warn, fails past max', () => {
     expect(sizeVerdict(rules.warn, rules)).toBeUndefined()

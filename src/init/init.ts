@@ -10,7 +10,7 @@
  * tracked: `.kime/` is committed; pointers go in `CLAUDE.md` / `AGENTS.md`, hooks in `.claude/settings.json`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
 import { DEFAULTS, type KimeConfig, merge, type Visibility } from '../config'
@@ -21,10 +21,13 @@ import { HASH, MARKDOWN, readSection, removeSection, upsertSection } from './sec
 import { hasAnyKimeHook, type Settings, withKimeHooks, withoutKimeHooks } from './settings'
 
 export const TEMPLATES = path.resolve(__dirname, '..', '..', 'templates')
+/** Heads the format docs Kime owns. */
+export const MANAGED_DOC = '<!-- managed by `kime init`: rewritten on every run, so edits here are lost -->'
 
 export type InitOptions = { visibility?: Visibility; agents?: Agent[]; base?: string }
 
-export type Change = { file: string; before: string | undefined; after: string }
+/** `after: undefined` deletes the file: Kime's section was all it held. */
+export type Change = { file: string; before: string | undefined; after: string | undefined }
 
 export type InitPlan = {
   /** The checkout `.kime/` goes in. */
@@ -116,18 +119,14 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
     const file = path.isAbsolute(relative) ? relative : path.join(base, relative)
     changes.push({ file, before: read(file), after })
   }
-  const createIfMissing = (relative: string, content: string): void => {
-    if (!existsSync(path.join(target, relative))) {
-      put(relative, content)
-    }
-  }
   const editSection = (relative: string, body: string | undefined, markers = MARKDOWN): void => {
     const file = path.isAbsolute(relative) ? relative : path.join(target, relative)
     const before = read(file)
     if (body !== undefined) {
       put(file, upsertSection(before ?? '', body, markers))
     } else if (before !== undefined) {
-      put(file, removeSection(before, markers))
+      const rest = removeSection(before, markers)
+      changes.push({ file, before, after: rest.trim() === '' ? undefined : rest })
     }
   }
   const editSettings = (relative: string, wanted: boolean): void => {
@@ -146,7 +145,12 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
     if (!wanted && !hasAnyKimeHook(settings)) {
       return
     }
-    put(file, `${JSON.stringify(wanted ? withKimeHooks(settings) : withoutKimeHooks(settings), null, 2)}\n`)
+    const after = wanted ? withKimeHooks(settings) : withoutKimeHooks(settings)
+    if (!wanted && Object.keys(after).length === 0) {
+      changes.push({ file, before, after: undefined })
+      return
+    }
+    put(file, `${JSON.stringify(after, null, 2)}\n`)
   }
 
   // Config: written once, then the user's.
@@ -174,10 +178,12 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
     }
   }
 
-  // Decision records: templates once; the records are never touched.
-  createIfMissing('.kime/decisions/README.md', readFileSync(path.join(TEMPLATES, 'decisions', 'README.md'), 'utf8'))
-  createIfMissing('.kime/decisions/TEMPLATE.md', readFileSync(path.join(TEMPLATES, 'decisions', 'TEMPLATE.md'), 'utf8'))
-  createIfMissing('.kime/ontology/README.md', readFileSync(path.join(TEMPLATES, 'ontology', 'README.md'), 'utf8'))
+  // The format docs are Kime's: rewritten to the current version on every run. The records and the
+  // ontology itself are never touched. TEMPLATE.md has no header: agents copy it into records.
+  const template = (relative: string): string => readFileSync(path.join(TEMPLATES, relative), 'utf8')
+  put('.kime/decisions/README.md', `${MANAGED_DOC}\n\n${template('decisions/README.md')}`)
+  put('.kime/decisions/TEMPLATE.md', template('decisions/TEMPLATE.md'))
+  put('.kime/ontology/README.md', `${MANAGED_DOC}\n\n${template('ontology/README.md')}`)
   if (!existsSync(path.join(target, '.kime', 'ontology', 'entities'))) {
     put('.kime/ontology/entities/.gitkeep', '')
   }
@@ -236,10 +242,17 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
 
 export function applyPlan(plan: InitPlan): void {
   for (const change of plan.changes) {
+    if (change.after === undefined) {
+      rmSync(change.file, { force: true })
+      continue
+    }
     mkdirSync(path.dirname(change.file), { recursive: true })
     writeFileSync(change.file, change.after)
   }
 }
+
+const INIT_FLAGS = ['--local', '--tracked', '--agents', '--base', '--dry-run']
+const INIT_USAGE = 'usage: kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]'
 
 function flagValue(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag)
@@ -248,6 +261,15 @@ function flagValue(args: string[], flag: string): string | undefined {
 
 /** `kime init`; returns the exit code. */
 export function initCommand(args: string[], cwd: string = process.cwd()): number {
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(INIT_USAGE)
+    return 0
+  }
+  const strange = args.filter((arg, index) => arg.startsWith('-') ? !INIT_FLAGS.includes(arg) : !['--agents', '--base'].includes(args[index - 1] ?? ''))
+  if (strange.length > 0) {
+    console.error(`kime init: unknown argument ${strange.join(' ')}\n\n${INIT_USAGE}`)
+    return 1
+  }
   if (args.includes('--local') && args.includes('--tracked')) {
     console.error('kime init: pass --local or --tracked, not both')
     return 1
@@ -273,7 +295,8 @@ export function initCommand(args: string[], cwd: string = process.cwd()): number
   const isDryRun = args.includes('--dry-run')
   console.log(`kime init (${plan.visibility}) in ${plan.target}${isDryRun ? ' (dry run: nothing written)' : ''}`)
   for (const change of plan.changes) {
-    console.log(`  ${change.before === undefined ? 'create' : 'update'}  ${path.relative(plan.target, change.file)}`)
+    const verb = change.after === undefined ? 'delete' : change.before === undefined ? 'create' : 'update'
+    console.log(`  ${verb}  ${path.relative(plan.target, change.file)}`)
   }
   if (plan.changes.length === 0) {
     console.log('  nothing to change: already set up')

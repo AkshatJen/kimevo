@@ -43,12 +43,12 @@ Copy `TEMPLATE.md` to `pending/NNNN-kebab-case-title.md`, with the next free num
 ---
 status: accepted # proposed | accepted | superseded
 type: decision # decision (a choice) | invariant (must always hold) | model (how to think about X)
-decided: 2026-04-27 # when it was decided, as far as the sources show
-sources: # where the decision and its reasons are recorded: PRs, tickets, design-doc sections
+decided: 2026-04-27 # when it was decided, as a source shows it; unknown when none does
+sources: # where the decision and its reasons are recorded: PRs, tickets, doc sections (path#Heading), code comments (path#symbol)
   - PR #123
 anchors: # the code it is about: path#symbol, or a path alone for a non-code file
   - src/orders/cancel.ts#cancelOrder
-evidence: # tests that fail if it stops holding: path > describe title > test title
+evidence: # tests that fail if it stops holding: path > describe title > test title (an it.each title as written, %s and all); none (or []) if untested
   - test/orders.test.ts > cancelOrder > refunds a paid order
 supersedes: none # or the number of the record this replaces
 superseded_by: none

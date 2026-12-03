@@ -13,6 +13,8 @@ import { type Described, type Entity, type Lifecycle, type Ontology, RELATION_TY
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
 /** Status fields, states and transitions use the code's own names (`paymentInitiated`, `no_show`), so any identifier. */
 const CODE_ID = /^[A-Za-z_][A-Za-z0-9_-]*$/
+/** A state may also be a flag's value: `0` / `1`, `true` / `false`. */
+const STATE_ID = /^([A-Za-z_][A-Za-z0-9_-]*|-?\d+|true|false)$/
 const PATH_SOURCE = /^[^\s#]+\.[A-Za-z0-9]+(#.*)?$/
 
 function anchorProblems(where: string, anchors: string[], repo: RepoReader): string[] {
@@ -70,9 +72,29 @@ function lifecycleProblems(where: string, lifecycle: Lifecycle, actorIds: Set<st
   }
   problems.push(...onlyProblems(at, lifecycle.only, variants))
   const stateIds = new Set<string>()
+  const spellings = new Set<string>() // every state id and alias: one value, one state
   for (const state of lifecycle.states) {
-    if (!CODE_ID.test(state.id)) {
-      problems.push(`${at}: state id "${state.id}" must be an identifier, as the code names it`)
+    for (const alias of state.aliases) {
+      if (!STATE_ID.test(alias)) {
+        problems.push(`${at}: state ${state.id} alias "${alias}" must be an identifier, as the code spells it`)
+      }
+      if (state.ignoreCase && alias.toLowerCase() === state.id.toLowerCase()) {
+        problems.push(`${at}: state ${state.id} alias ${alias} differs only in case, which ignoreCase already covers`)
+      }
+    }
+    // With ignoreCase, spellings that differ only in case are the same value.
+    const key = (spelling: string): string => (state.ignoreCase || lifecycle.ignoreCase ? spelling.toLowerCase() : spelling)
+    for (const spelling of [state.id, ...state.aliases.filter((alias) => !(state.ignoreCase && alias.toLowerCase() === state.id.toLowerCase()))]) {
+      // A repeated state id is reported below as listed twice.
+      const isRepeatedId = spelling === state.id && stateIds.has(spelling)
+      const known = spellings.has(key(spelling)) || spellings.has(spelling)
+      if (known && !isRepeatedId) {
+        problems.push(`${at}: ${spelling} names two states; a value belongs to one state, as its id or an alias`)
+      }
+      spellings.add(key(spelling))
+    }
+    if (!STATE_ID.test(state.id)) {
+      problems.push(`${at}: state id "${state.id}" must be an identifier (or a flag's value), as the code names it`)
     }
     if (stateIds.has(state.id)) {
       problems.push(`${at}: state ${state.id} is listed twice`)

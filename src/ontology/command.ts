@@ -13,7 +13,7 @@ import { lookupStructure, placement, renderStructureAnswer, suggestStructure } f
 import { loadStructure } from '../graph/structure'
 import { MARKDOWN, readSection } from '../init/sections'
 import { checkOntology } from './check'
-import { type Described, type Entity, loadOntology, type Ontology, statesOf, transitionsOf } from './model'
+import { type Described, emptyListFiles, type Entity, loadOntology, loadOntologyAt, ONTOLOGY_DIR, ONTOLOGY_DRAFTS, type Ontology, statesOf, transitionsOf } from './model'
 import { answer, find, glossary, renderText, suggest } from './query'
 
 export function ontologyOf(kime: Kime): Ontology {
@@ -59,6 +59,9 @@ export function checkCommand(kime: Kime): number {
   if (!instructionsCurrent(kime)) {
     console.warn('warning: the glossary in .kime/AGENTS.md is out of date; run `kime init` to refresh it')
   }
+  for (const name of emptyListFiles(path.join(kime.kimeDir, ONTOLOGY_DIR))) {
+    console.warn(`warning: .kime/${ONTOLOGY_DIR}/${name} is empty; delete it`)
+  }
   if (problems.length > 0) {
     console.error(`${problems.length} problem(s) in .kime/ontology:`)
     for (const problem of problems) {
@@ -71,14 +74,31 @@ export function checkCommand(kime: Kime): number {
   return 0
 }
 
+/** The live ontology with the drafts added, and the drafted nodes, so answers can say which are drafts. */
+function withDrafts(kime: Kime): { ontology: Ontology; drafted: Set<Described> } {
+  const live = ontologyOf(kime)
+  const drafts = loadOntologyAt(path.join(kime.kimeDir, ONTOLOGY_DIR, ONTOLOGY_DRAFTS), kime.repoRoot)
+  return {
+    ontology: {
+      entities: [...live.entities, ...drafts.entities],
+      actors: [...live.actors, ...drafts.actors],
+      integrations: [...live.integrations, ...drafts.integrations],
+      problems: [...live.problems, ...drafts.problems],
+    },
+    drafted: new Set<Described>([...drafts.entities, ...drafts.actors, ...drafts.integrations]),
+  }
+}
+
+/** `kime q <term> [--json] [--drafts]`: `--drafts` also searches unreviewed drafts, marked as such. */
 export function queryCommand(kime: Kime, args: string[]): number {
   const isJson = args.includes('--json')
-  const term = args.filter((arg) => arg !== '--json').join(' ').trim()
+  const withDraftsToo = args.includes('--drafts')
+  const term = args.filter((arg) => arg !== '--json' && arg !== '--drafts').join(' ').trim()
   if (term === '') {
     console.error('kime q: name a term, e.g. kime q appointment')
     return 1
   }
-  const ontology = ontologyOf(kime)
+  const { ontology, drafted } = withDraftsToo ? withDrafts(kime) : { ontology: ontologyOf(kime), drafted: new Set<Described>() }
   const structure = loadStructure(kime)
   const matches = find(ontology, term)
   if (matches.length === 0) {
@@ -97,9 +117,14 @@ export function queryCommand(kime: Kime, args: string[]): number {
     return 1
   }
   const records = readRecords(kime)
-  const answers = matches.map((match) => ({ ...answer(match, ontology, term, records), ...placement(match.node, structure) }))
+  const answers = matches.map((match) => ({
+    ...answer(match, ontology, term, records),
+    ...placement(match.node, structure),
+    draft: drafted.has(match.node),
+  }))
   const text = (each: (typeof answers)[number]): string =>
     [
+      ...(each.draft ? ['[draft: not reviewed yet; agents do not rely on it]'] : []),
       renderText(each),
       ...(each.livesIn.length > 0 ? [`Lives in: ${each.livesIn.join(', ')}`] : []),
       ...(each.operations.length > 0 ? [`API operations in its code: ${each.operations.join(', ')}`] : []),

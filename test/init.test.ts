@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { load } from '../src/config'
 import { diagnose, type Finding } from '../src/init/doctor'
-import { applyPlan, type InitOptions, planInit } from '../src/init/init'
+import { applyPlan, type InitOptions, initCommand, planInit } from '../src/init/init'
 import { HASH, MARKDOWN, readSection, removeSection, upsertSection } from '../src/init/sections'
 import { hasCurrentKimeHooks, hookCommand, type Settings, withKimeHooks, withoutKimeHooks } from '../src/init/settings'
 
@@ -132,6 +132,16 @@ describe('kime init, local mode', () => {
     expect(changed(planInit(root, {}))).toEqual([])
   })
 
+  it('owns the format docs: rewrites an edited or outdated one to the current version', () => {
+    const root = repo()
+    init(root)
+    expect(readText(root, '.kime/ontology/README.md')).toMatch(/^<!-- managed by `kime init`/)
+    expect(readText(root, '.kime/decisions/TEMPLATE.md')).toMatch(/^---\n/) // copied into records: no header
+    write(root, '.kime/ontology/README.md', 'old version')
+    expect(changed(init(root))).toEqual(['.kime/ontology/README.md'])
+    expect(readText(root, '.kime/ontology/README.md')).toContain('## What the check enforces')
+  })
+
   it('leaves a tracked AGENTS.md alone and says so', () => {
     const root = repo({ 'AGENTS.md': '# Team rules\n' })
     const plan = init(root)
@@ -195,9 +205,44 @@ describe('kime init, tracked mode', () => {
     expect(changed(plan)).toEqual(
       expect.arrayContaining(['.claude/settings.json', '.claude/settings.local.json', '.git/info/exclude', 'CLAUDE.local.md', 'CLAUDE.md'])
     )
-    expect(readText(root, 'CLAUDE.local.md')).not.toContain('kime')
+    // Files that held only Kime's part are deleted; the user's own content stays.
+    expect(existsSync(path.join(root, 'CLAUDE.local.md'))).toBe(false)
+    expect(existsSync(path.join(root, '.claude/settings.local.json'))).toBe(false)
     expect(readText(root, '.git/info/exclude')).not.toContain('kime:start')
     expect(problems(diagnose(load(root)!, '/usr/local/bin/kime'))).toEqual([])
+  })
+
+  it('keeps what the user wrote in a local file when switching to tracked', () => {
+    const root = repo()
+    write(root, '.claude/settings.local.json', JSON.stringify({ env: { A: '1' } }))
+    write(root, 'CLAUDE.local.md', '# Mine\n')
+    init(root)
+    write(root, '.kime/config.json', JSON.stringify({ visibility: 'tracked' }))
+    init(root)
+    expect(JSON.parse(readText(root, '.claude/settings.local.json'))).toEqual({ env: { A: '1' } })
+    expect(readText(root, 'CLAUDE.local.md').trim()).toBe('# Mine')
+  })
+})
+
+describe('kime init arguments', () => {
+  const quietly = (run: () => number): number => {
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined)
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      return run()
+    } finally {
+      log.mockRestore()
+      error.mockRestore()
+    }
+  }
+
+  it('prints usage for --help and refuses unknown arguments, writing nothing', () => {
+    const root = repo()
+    expect(quietly(() => initCommand(['--help'], root))).toBe(0)
+    expect(quietly(() => initCommand(['--trackd'], root))).toBe(1)
+    expect(quietly(() => initCommand(['tracked'], root))).toBe(1)
+    expect(existsSync(path.join(root, '.kime'))).toBe(false)
+    expect(quietly(() => initCommand(['--agents', 'claude', '--base', 'main', '--dry-run'], root))).toBe(0)
   })
 })
 
@@ -207,7 +252,7 @@ describe('kime doctor', () => {
     init(root)
     write(root, '.claude/settings.local.json', '{}')
     write(root, '.kime/config.json', JSON.stringify({ visibility: 'local', size: { warn: 10 }, verify: { full: [{ name: 'x', command: ['no-such-tool-kime'] }] } }))
-    expect(problems(diagnose(load(root)!, undefined))).toEqual([
+    expect(problems(diagnose(load(root)!, null))).toEqual([
       'FAIL kime is not on PATH, so every hook skips silently: npm i -g kime (or npm link in the Kime repo)',
       'WARN instructions: .kime/AGENTS.md is out of date with the config, RULES.md or the ontology; re-run kime init',
       'FAIL claude: no Kime hooks in .claude/settings.local.json; re-run kime init',

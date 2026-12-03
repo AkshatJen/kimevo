@@ -1,8 +1,8 @@
 /**
  * Facts about one TypeScript/JavaScript file: what it imports (resolved to repo files with the
  * TypeScript compiler's module resolution and the nearest tsconfig), what it exports, which GraphQL
- * operations it resolves (keys of a `Query` / `Mutation` / `Subscription` object), and which tables
- * its SQL strings name.
+ * operations it resolves (keys of a `Query` / `Mutation` / `Subscription` object), which tables
+ * its SQL strings name, and the table DDL its strings hold.
  */
 
 import { existsSync, realpathSync } from 'node:fs'
@@ -200,4 +200,31 @@ export function fileFacts(file: string, source: string, resolve: Resolve, knownT
     resolvers: [...resolvers].sort(),
     tables: [...tables].sort(),
   }
+}
+
+const DDL = /\b(?:CREATE|ALTER|DROP)\s+(?:UNLOGGED\s+)?TABLE\b/i
+
+/**
+ * The string and template literals of a file that hold table DDL (`CREATE TABLE …` kept in code, as
+ * SQLite apps and in-code migrations do), in source order. A template's `${…}` parts are left out.
+ */
+export function ddlStrings(file: string, source: string): string[] {
+  if (!DDL.test(source)) {
+    return []
+  }
+  const found: string[] = []
+  const visit = (node: ts.Node): void => {
+    let text: string | undefined
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      text = node.text
+    } else if (ts.isTemplateExpression(node)) {
+      text = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)].join(' ')
+    }
+    if (text !== undefined && DDL.test(text)) {
+      found.push(text)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, false))
+  return found
 }

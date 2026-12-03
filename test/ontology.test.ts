@@ -330,3 +330,60 @@ describe('creation, per-variant transitions and variant lifecycles', () => {
     expect(text).toContain('Lifecycle of ihiStatus  (only au):')
   })
 })
+
+describe('state aliases', () => {
+  const code: RepoReader = { exists: () => true, read: () => 'export const M = {}\n' }
+  const withStates = (states: unknown[]): Ontology => ({
+    entities: [toEntity({ id: 'event', name: 'Event', definition: 'A meetup.', anchors: ['src/m.ts#M'], lifecycles: { state: { states, initial: [], transitions: [] } } })],
+    actors: [],
+    integrations: [],
+    problems: [],
+  })
+
+  it('names other spellings of a state, found by kime q and shown with it', () => {
+    const ont = withStates([{ id: 'archived', aliases: ['Archived', 'ARCHIVED'] }, { id: 'active' }])
+    expect(checkOntology(ont, code)).toEqual([])
+    expect(find(ont, 'ARCHIVED').map((match) => match.via)).toEqual(['state'])
+    expect(renderText(answer(find(ont, 'event')[0]!, ont, 'event', []))).toContain('  archived (also Archived, ARCHIVED)')
+  })
+
+  it('refuses a spelling that names two states, in either order', () => {
+    expect(checkOntology(withStates([{ id: 'archived', aliases: ['active'] }, { id: 'active' }]), code)).toEqual([
+      'entity event state: active names two states; a value belongs to one state, as its id or an alias',
+    ])
+    expect(checkOntology(withStates([{ id: 'active' }, { id: 'archived', aliases: ['active', 'gone away'] }]), code)).toEqual([
+      'entity event state: state archived alias "gone away" must be an identifier, as the code spells it',
+      'entity event state: active names two states; a value belongs to one state, as its id or an alias',
+    ])
+  })
+})
+
+describe('any-case states and flag values', () => {
+  const code: RepoReader = { exists: () => true, read: () => 'export const M = {}\n' }
+  const withLifecycle = (lifecycle: Record<string, unknown>): Ontology => ({
+    entities: [toEntity({ id: 'event', name: 'Event', definition: 'A meetup.', anchors: ['src/m.ts#M'], lifecycles: { state: lifecycle } })],
+    actors: [],
+    integrations: [],
+    problems: [],
+  })
+
+  it('takes ignoreCase on a state or a lifecycle, shows it, and treats case variants as one value', () => {
+    const ont = withLifecycle({ states: [{ id: 'archived', ignoreCase: true }, { id: 'active' }], initial: [], transitions: [] })
+    expect(checkOntology(ont, code)).toEqual([])
+    expect(renderText(answer(find(ont, 'event')[0]!, ont, 'event', []))).toContain('  archived (any case)')
+    expect(checkOntology(withLifecycle({ ignoreCase: true, states: [{ id: 'active' }, { id: 'Active' }] }), code)).toEqual([
+      'entity event state: Active names two states; a value belongs to one state, as its id or an alias',
+    ])
+    expect(checkOntology(withLifecycle({ states: [{ id: 'archived', ignoreCase: true, aliases: ['ARCHIVED'] }] }), code)).toEqual([
+      'entity event state: state archived alias ARCHIVED differs only in case, which ignoreCase already covers',
+    ])
+  })
+
+  it('accepts a flag field whose states are 0 and 1, or true and false', () => {
+    const flag = withLifecycle({ states: [{ id: 0 }, { id: 1 }], initial: [0], transitions: [{ id: 'archive', from: [0], to: 1, anchors: ['src/m.ts#M'] }] })
+    expect(checkOntology(flag, code)).toEqual([])
+    expect(checkOntology(withLifecycle({ states: [{ id: true }, { id: 'not set' }] }), code)).toEqual([
+      'entity event state: state id "not set" must be an identifier (or a flag\'s value), as the code names it',
+    ])
+  })
+})

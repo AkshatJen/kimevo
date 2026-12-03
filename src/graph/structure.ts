@@ -18,11 +18,12 @@ import { declaredSymbols } from '../decisions/anchors'
 import { git } from '../git'
 import { graphqlOperations, openapiOperations, type Operation } from './api'
 import { matcher } from './glob'
+import { routeOperations } from './routes'
 import { applySql, type Table } from './sql'
-import { CODE, createResolver, type FileFacts, fileFacts } from './typescript'
+import { CODE, createResolver, ddlStrings, type FileFacts, fileFacts } from './typescript'
 
 /** Bump when the shape or the extraction changes, so old caches are rebuilt. */
-const STRUCTURE_VERSION = 2
+const STRUCTURE_VERSION = 3
 const CACHE_FILE = 'kime-graph.json'
 
 /** Folders whose files are vendored, built or generated: not part of the code's structure. */
@@ -98,6 +99,15 @@ function packagesOf(root: string, files: string[]): { name: string; dir: string 
     .sort((a, b) => b.dir.length - a.dir.length)
 }
 
+function dependsOn(root: string, manifestFile: string, name: string): boolean {
+  try {
+    const manifest = JSON.parse(readFileSync(path.join(root, manifestFile), 'utf8')) as Record<string, Record<string, string> | undefined>
+    return ['dependencies', 'devDependencies', 'peerDependencies'].some((field) => manifest[field]?.[name] !== undefined)
+  } catch {
+    return false
+  }
+}
+
 export function packageOf(packages: { name: string; dir: string }[], file: string): string | undefined {
   return packages.find((each) => each.dir === '' || file.startsWith(`${each.dir}/`))?.name
 }
@@ -107,9 +117,19 @@ export function buildStructure(kime: Kime): Structure {
   const files = repoFiles(root)
   const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 
+  const isTest = matcher(kime.config.graph.tests)
+  const codeFiles = files.filter((each) => CODE.test(each) && !each.endsWith('.d.ts'))
+  const sources = new Map(codeFiles.map((file) => [file, read(file)]))
+
+  // Tables: SQL files first, then DDL kept in code strings (outside tests), each in path order.
   const tables = new Map<string, Table>()
   for (const file of sqlFiles(files, kime.config.graph.sql)) {
     applySql(tables, read(file), file)
+  }
+  for (const file of codeFiles.filter((each) => !isTest(each))) {
+    for (const ddl of ddlStrings(file, sources.get(file) ?? '')) {
+      applySql(tables, ddl, file, { drops: false })
+    }
   }
   const known = new Set(tables.keys())
 
@@ -126,13 +146,25 @@ export function buildStructure(kime: Kime): Structure {
   }
 
   const packages = packagesOf(root, files)
-  const isTest = matcher(kime.config.graph.tests)
+  const usesNext = files.filter((file) => path.basename(file) === 'package.json').some((file) => dependsOn(root, file, 'next'))
   const resolve = createResolver(root)
   const nodes: Record<string, FileNode> = {}
+  const factsByFile = new Map(codeFiles.map((file) => [file, fileFacts(file, sources.get(file) ?? '', resolve, known)]))
+  // File-based routes (Next.js) are operations their own file implements.
+  if (usesNext) {
+    for (const file of codeFiles.filter((each) => !isTest(each))) {
+      const routes = routeOperations(file, factsByFile.get(file)?.exports ?? [])
+      operations.push(...routes)
+      const own = factsByFile.get(file)
+      if (own && routes.length > 0) {
+        own.resolvers = routes.map((route) => route.name)
+      }
+    }
+  }
   const operationNames = new Set(operations.map((operation) => operation.name))
-  for (const file of files.filter((each) => CODE.test(each) && !each.endsWith('.d.ts'))) {
-    const source = read(file)
-    const facts = fileFacts(file, source, resolve, known)
+  for (const file of codeFiles) {
+    const source = sources.get(file) ?? ''
+    const facts = factsByFile.get(file)!
     const test = isTest(file)
     // Resolvers wired indirectly (a map spread into `Mutation`) are found by name: a non-test file
     // that declares a function, variable or key named like an operation implements it.

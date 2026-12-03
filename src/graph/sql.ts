@@ -50,8 +50,12 @@ function topLevelParts(body: string): string[] {
 
 const stripComments = (sql: string): string => sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')
 
-/** Applies one SQL file's table statements, in order, to `tables`. */
-export function applySql(tables: Map<string, Table>, sql: string, source: string): void {
+/**
+ * Applies one SQL file's table statements, in order, to `tables`. `drops: false` ignores DROP TABLE:
+ * for DDL found in code strings, whose order in the file is not the order it runs in (a reset that
+ * drops a table before creating it again).
+ */
+export function applySql(tables: Map<string, Table>, sql: string, source: string, options: { drops?: boolean } = {}): void {
   const text = stripComments(sql)
   const statement = /\b(CREATE\s+(?:UNLOGGED\s+)?TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE(?:\s+IF\s+EXISTS)?(?:\s+ONLY)?|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+([\w."]+)/gi
   for (const match of text.matchAll(statement)) {
@@ -68,7 +72,9 @@ export function applySql(tables: Map<string, Table>, sql: string, source: string
               .map((part) => bare(part.split(/\s+/)[0] ?? ''))
       tables.set(name, { name, columns, source })
     } else if (verb.startsWith('DROP')) {
-      tables.delete(name)
+      if (options.drops !== false) {
+        tables.delete(name)
+      }
     } else {
       const end = text.indexOf(';', after)
       const body = text.slice(after, end === -1 ? undefined : end)
