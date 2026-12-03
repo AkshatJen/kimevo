@@ -1,12 +1,12 @@
 /**
- * What `kime init` can tell about a repo by looking: its default branch and its Node setup. Other
+ * What `kimevo init` can tell about a repo by looking: its default branch and its Node setup. Other
  * stacks are not detected yet; init leaves their verify steps for the user to fill in.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import type { KimeConfig } from '../config'
+import type { KimevoConfig } from '../config'
 import { git, refExists } from '../git'
 
 export type Detected = {
@@ -15,7 +15,7 @@ export type Detected = {
   remote: string | undefined
   node:
     | {
-        packageManager: KimeConfig['packageManager']
+        packageManager: KimevoConfig['packageManager']
         workspaces: boolean
         /** Root package.json scripts verify can run in full mode. */
         scripts: string[]
@@ -46,7 +46,7 @@ export function detectDefaultBranch(root: string): { branch: string; remote: str
   return { branch: 'main', remote }
 }
 
-export function detectPackageManager(root: string): KimeConfig['packageManager'] {
+export function detectPackageManager(root: string): KimevoConfig['packageManager'] {
   if (existsSync(path.join(root, 'pnpm-lock.yaml'))) {
     return 'pnpm'
   }
@@ -75,7 +75,7 @@ export function detect(root: string): Detected {
 }
 
 /** The config init writes: only what differs from the defaults or was detected. */
-export function initialConfig(detected: Detected, visibility: KimeConfig['visibility']): Record<string, unknown> {
+export function initialConfig(detected: Detected, visibility: KimevoConfig['visibility']): Record<string, unknown> {
   const { defaultBranch: branch, remote } = detected
   const config: Record<string, unknown> = {
     visibility,

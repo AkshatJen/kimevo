@@ -1,5 +1,5 @@
 /**
- * What `kime bootstrap` gathers for an agent to condense: an index of the repo's instruction files,
+ * What `kimevo bootstrap` gathers for an agent to condense: an index of the repo's instruction files,
  * docs and tool configs. Deterministic and local; the agent reads the files' text itself.
  */
 
@@ -14,7 +14,7 @@ export type Enforced = { path: string; scripts?: Record<string, string> }
 export type Sources = { instructions: Doc[]; docs: Doc[]; enforced: Enforced[] }
 
 /** Folders whose files are vendored, built or generated: never a source of rules. */
-const SKIPPED_DIR = /(^|\/)(node_modules|dist|build|out|coverage|generated|vendor|\.next|\.kime|\.claude\/worktrees)\//
+const SKIPPED_DIR = /(^|\/)(node_modules|dist|build|out|coverage|generated|vendor|\.next|\.kimevo|\.claude\/worktrees)\//
 
 /** Files agents are told to follow, by name. */
 const INSTRUCTION_FILE =

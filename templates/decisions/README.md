@@ -5,25 +5,25 @@ does; design docs say _how_ it fits together; a decision record keeps the _why_:
 what was rejected, and what would make us revisit it. Agents and new developers read these before
 changing the code they are anchored to.
 
-`kime decisions check` (also run by `kime verify` and the Stop hook) keeps every record tied to the
+`kimevo decisions check` (also run by `kimevo verify` and the Stop hook) keeps every record tied to the
 code of the checkout it runs in: a record whose anchor or evidence no longer resolves fails.
 
 ## Folders: `confirmed/` and `pending/`
 
 - `confirmed/`: decisions that hold in the code on main. Fully checked on every branch.
 - `pending/`: decisions from work not on main yet. Their front matter and supersession links are
-  checked everywhere; their anchors and evidence only by `kime decisions check --changed` on a
+  checked everywhere; their anchors and evidence only by `kimevo decisions check --changed` on a
   branch whose changes touch an anchored file.
 - A new record goes in `pending/`. Give it at least one anchor or piece of evidence that only the
   new work adds, so it cannot look merged before it is.
-- Once the work reaches main, `kime decisions check` lists the pending records whose anchors and
+- Once the work reaches main, `kimevo decisions check` lists the pending records whose anchors and
   evidence all resolve on main, and the HEAD-move hook surfaces them. Confirm each still holds, then
   move it to `confirmed/` and set `status: accepted` if it was `proposed`. Numbers are shared across
   all folders.
-- `drafts/`: records an agent drafted from the docs during `kime bootstrap`, with `status: proposed`.
-  Unreviewed, so agents do not rely on them and `kime verify` does not check them;
-  `kime bootstrap check` does. `kime decisions accept <number>` moves one to `confirmed/` as
-  accepted; `kime decisions reject <number>` deletes it.
+- `drafts/`: records an agent drafted from the docs during `kimevo bootstrap`, with `status: proposed`.
+  Unreviewed, so agents do not rely on them and `kimevo verify` does not check them;
+  `kimevo bootstrap check` does. `kimevo decisions accept <number>` moves one to `confirmed/` as
+  accepted; `kimevo decisions reject <number>` deletes it.
 
 ## When to write or change one
 

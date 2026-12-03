@@ -1,5 +1,5 @@
 /**
- * `kime q <term> [--json]`: what a domain term means, and everything Kime knows about it: its
+ * `kimevo q <term> [--json]`: what a domain term means, and everything Kimevo knows about it: its
  * definition and terms, the code and tables it lives in, its relations, its lifecycle (states,
  * transitions and who may trigger them), and the decision records about the same code.
  */
@@ -207,7 +207,7 @@ export function renderText(result: Answer): string {
   return lines.join('\n')
 }
 
-/** The compact term table inlined into `.kime/AGENTS.md`: one line per node. */
+/** The compact term table inlined into `.kimevo/AGENTS.md`: one line per node. */
 export function glossary(ontology: Ontology): string {
   const line = (node: Described): string => {
     const extra = [

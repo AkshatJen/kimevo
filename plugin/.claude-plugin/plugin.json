@@ -1,12 +1,12 @@
 {
-  "name": "kime",
+  "name": "kimevo",
   "version": "0.1.0",
-  "description": "Repo knowledge on disk, checked against the code: verify gate on Stop, decision-record review on HEAD moves, PR size guard on edits. Inert in repos without .kime/.",
+  "description": "Repo knowledge on disk, checked against the code: verify gate on Stop, decision-record review on HEAD moves, PR size guard on edits. Inert in repos without .kimevo/.",
   "author": {
     "name": "Akshat Jain",
     "url": "https://github.com/AkshatJen"
   },
-  "homepage": "https://github.com/AkshatJen/kime#readme",
-  "repository": "https://github.com/AkshatJen/kime",
+  "homepage": "https://github.com/AkshatJen/kimevo#readme",
+  "repository": "https://github.com/AkshatJen/kimevo",
   "license": "MIT"
 }

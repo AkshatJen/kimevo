@@ -1,6 +1,6 @@
 /**
- * `kime doctor`: read-only checks that a repo's Kime setup is present, wired and sane. Prints one
- * line per check (PASS / WARN / FAIL) and exits non-zero on any FAIL. Re-running `kime init` fixes
+ * `kimevo doctor`: read-only checks that a repo's Kimevo setup is present, wired and sane. Prints one
+ * line per check (PASS / WARN / FAIL) and exits non-zero on any FAIL. Re-running `kimevo init` fixes
  * most of what it finds.
  */
 
@@ -8,11 +8,11 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { findKimeDir, type Kime, load } from '../config'
+import { findKimevoDir, type Kimevo, load } from '../config'
 import { git, refExists, repoRoot } from '../git'
 import { type Agent, agentsMdPointer, canonicalInstructions, claudePointer, inlinedFrom } from './instructions'
 import { MARKDOWN, readSection } from './sections'
-import { hasAnyKimeHook, hasCurrentKimeHooks, type Settings } from './settings'
+import { hasAnyKimevoHook, hasCurrentKimevoHooks, type Settings } from './settings'
 
 export type Level = 'PASS' | 'WARN' | 'FAIL'
 export type Finding = { level: Level; message: string }
@@ -50,32 +50,32 @@ function isTracked(root: string, file: string): boolean {
   return git(root, ['ls-files', '--', file]).trim() !== ''
 }
 
-function setupFindings(kime: Kime, kimeOnPath: string | null): Finding[] {
-  const home = path.dirname(kime.kimeDir)
+function setupFindings(kimevo: Kimevo, kimevoOnPath: string | null): Finding[] {
+  const home = path.dirname(kimevo.kimevoDir)
   const findings = [
-    kimeOnPath
-      ? pass(`kime on PATH: ${kimeOnPath}`)
-      : fail('kime is not on PATH, so every hook skips silently: npm i -g kime (or npm link in the Kime repo)'),
-    pass(`config: ${path.join(kime.kimeDir, 'config.json')} (visibility ${kime.config.visibility})`),
+    kimevoOnPath
+      ? pass(`kimevo on PATH: ${kimevoOnPath}`)
+      : fail('kimevo is not on PATH, so every hook skips silently: npm i -g kimevo (or npm link in the Kimevo repo)'),
+    pass(`config: ${path.join(kimevo.kimevoDir, 'config.json')} (visibility ${kimevo.config.visibility})`),
   ]
-  if (!['local', 'tracked'].includes(kime.config.visibility)) {
-    findings.push(fail(`config: visibility "${String(kime.config.visibility)}" is not local or tracked`))
+  if (!['local', 'tracked'].includes(kimevo.config.visibility)) {
+    findings.push(fail(`config: visibility "${String(kimevo.config.visibility)}" is not local or tracked`))
   }
-  const missing = ['confirmed', 'pending'].filter((folder) => !existsSync(path.join(kime.decisionsDir, folder)))
+  const missing = ['confirmed', 'pending'].filter((folder) => !existsSync(path.join(kimevo.decisionsDir, folder)))
   findings.push(
     missing.length === 0
       ? pass('decisions: confirmed/ and pending/ present')
-      : fail(`decisions: missing ${missing.join(', ')}; re-run kime init`)
+      : fail(`decisions: missing ${missing.join(', ')}; re-run kimevo init`)
   )
-  const ignored = isIgnored(home, '.kime/config.json')
-  if (kime.config.visibility === 'local') {
+  const ignored = isIgnored(home, '.kimevo/config.json')
+  if (kimevo.config.visibility === 'local') {
     findings.push(
-      ignored && !isTracked(home, '.kime')
-        ? pass('visibility: .kime/ is git-ignored and untracked')
-        : fail('visibility: local, but .kime/ is tracked or not ignored; re-run kime init')
+      ignored && !isTracked(home, '.kimevo')
+        ? pass('visibility: .kimevo/ is git-ignored and untracked')
+        : fail('visibility: local, but .kimevo/ is tracked or not ignored; re-run kimevo init')
     )
   } else {
-    findings.push(ignored ? fail('visibility: tracked, but .kime/ is git-ignored') : pass('visibility: .kime/ can be committed'))
+    findings.push(ignored ? fail('visibility: tracked, but .kimevo/ is git-ignored') : pass('visibility: .kimevo/ can be committed'))
   }
   return findings
 }
@@ -85,23 +85,23 @@ function hookFindings(home: string, settingsFile: string, otherSettingsFile: str
   const settings = readSettings(path.join(home, settingsFile))
   if (settings === 'invalid') {
     findings.push(fail(`claude: ${settingsFile} is not valid JSON`))
-  } else if (settings === undefined || !hasAnyKimeHook(settings)) {
-    findings.push(fail(`claude: no Kime hooks in ${settingsFile}; re-run kime init`))
-  } else if (!hasCurrentKimeHooks(settings)) {
-    findings.push(fail(`claude: Kime hooks in ${settingsFile} are out of date; re-run kime init`))
+  } else if (settings === undefined || !hasAnyKimevoHook(settings)) {
+    findings.push(fail(`claude: no Kimevo hooks in ${settingsFile}; re-run kimevo init`))
+  } else if (!hasCurrentKimevoHooks(settings)) {
+    findings.push(fail(`claude: Kimevo hooks in ${settingsFile} are out of date; re-run kimevo init`))
   } else {
     findings.push(pass(`claude: hooks wired in ${settingsFile}`))
   }
   const other = readSettings(path.join(home, otherSettingsFile))
-  if (other !== undefined && other !== 'invalid' && hasAnyKimeHook(other)) {
-    findings.push(warn(`claude: Kime hooks also in ${otherSettingsFile}, so they run twice; re-run kime init`))
+  if (other !== undefined && other !== 'invalid' && hasAnyKimevoHook(other)) {
+    findings.push(warn(`claude: Kimevo hooks also in ${otherSettingsFile}, so they run twice; re-run kimevo init`))
   }
   return findings
 }
 
-function wiringFindings(kime: Kime): Finding[] {
-  const home = path.dirname(kime.kimeDir)
-  const local = kime.config.visibility === 'local'
+function wiringFindings(kimevo: Kimevo): Finding[] {
+  const home = path.dirname(kimevo.kimevoDir)
+  const local = kimevo.config.visibility === 'local'
   const claudeFile = local ? 'CLAUDE.local.md' : 'CLAUDE.md'
   const claudeSection = readSection(read(path.join(home, claudeFile)) ?? '', MARKDOWN)
   const agentsSection = readSection(read(path.join(home, 'AGENTS.md')) ?? '', MARKDOWN)
@@ -111,22 +111,22 @@ function wiringFindings(kime: Kime): Finding[] {
   ]
   const findings: Finding[] = []
 
-  const canonical = readSection(read(path.join(kime.kimeDir, 'AGENTS.md')) ?? '', MARKDOWN)
+  const canonical = readSection(read(path.join(kimevo.kimevoDir, 'AGENTS.md')) ?? '', MARKDOWN)
   if (canonical === undefined) {
-    findings.push(fail('instructions: .kime/AGENTS.md has no Kime section; re-run kime init'))
-  } else if (canonical !== canonicalInstructions(kime.config, agents, inlinedFrom(kime.kimeDir)).trim()) {
-    findings.push(warn('instructions: .kime/AGENTS.md is out of date with the config, RULES.md or the ontology; re-run kime init'))
+    findings.push(fail('instructions: .kimevo/AGENTS.md has no Kimevo section; re-run kimevo init'))
+  } else if (canonical !== canonicalInstructions(kimevo.config, agents, inlinedFrom(kimevo.kimevoDir)).trim()) {
+    findings.push(warn('instructions: .kimevo/AGENTS.md is out of date with the config, RULES.md or the ontology; re-run kimevo init'))
   } else {
-    findings.push(pass('instructions: .kime/AGENTS.md current'))
+    findings.push(pass('instructions: .kimevo/AGENTS.md current'))
   }
 
   if (claudeSection === undefined) {
-    findings.push(warn(`claude: no pointer in ${claudeFile} (fine if you do not use Claude Code; else re-run kime init)`))
+    findings.push(warn(`claude: no pointer in ${claudeFile} (fine if you do not use Claude Code; else re-run kimevo init)`))
   } else {
     findings.push(
       claudeSection === claudePointer()
-        ? pass(`claude: ${claudeFile} imports .kime/AGENTS.md`)
-        : warn(`claude: pointer in ${claudeFile} is out of date; re-run kime init`)
+        ? pass(`claude: ${claudeFile} imports .kimevo/AGENTS.md`)
+        : warn(`claude: pointer in ${claudeFile} is out of date; re-run kimevo init`)
     )
     findings.push(
       ...hookFindings(
@@ -140,19 +140,19 @@ function wiringFindings(kime: Kime): Finding[] {
   if (agentsSection !== undefined) {
     findings.push(
       agentsSection === agentsMdPointer()
-        ? pass('agents-md: AGENTS.md points at .kime/AGENTS.md')
-        : warn('agents-md: pointer in AGENTS.md is out of date; re-run kime init')
+        ? pass('agents-md: AGENTS.md points at .kimevo/AGENTS.md')
+        : warn('agents-md: pointer in AGENTS.md is out of date; re-run kimevo init')
     )
   } else if (local && existsSync(path.join(home, 'AGENTS.md')) && isTracked(home, 'AGENTS.md')) {
-    findings.push(warn('agents-md: AGENTS.md is tracked, so local mode left it alone; other agents will not find .kime/'))
+    findings.push(warn('agents-md: AGENTS.md is tracked, so local mode left it alone; other agents will not find .kimevo/'))
   } else {
     findings.push(warn('agents-md: no pointer in AGENTS.md (fine if you only use Claude Code)'))
   }
   return findings
 }
 
-function configFindings(kime: Kime): Finding[] {
-  const { config, repoRoot: root } = kime
+function configFindings(kimevo: Kimevo): Finding[] {
+  const { config, repoRoot: root } = kimevo
   const findings: Finding[] = []
   for (const [key, refs] of [['baseRefs', config.baseRefs], ['mainRefs', config.mainRefs]] as const) {
     const found = refs.filter((ref) => refExists(root, ref))
@@ -192,26 +192,26 @@ function configFindings(kime: Kime): Finding[] {
   return findings
 }
 
-/** `kimeOnPath`: where kime is on PATH, or null when it is not (default: look it up). */
-export function diagnose(kime: Kime, kimeOnPath: string | null = onPath('kime') ?? null): Finding[] {
-  return [...setupFindings(kime, kimeOnPath), ...wiringFindings(kime), ...configFindings(kime)]
+/** `kimevoOnPath`: where kimevo is on PATH, or null when it is not (default: look it up). */
+export function diagnose(kimevo: Kimevo, kimevoOnPath: string | null = onPath('kimevo') ?? null): Finding[] {
+  return [...setupFindings(kimevo, kimevoOnPath), ...wiringFindings(kimevo), ...configFindings(kimevo)]
 }
 
-/** `kime doctor`; returns the exit code. */
+/** `kimevo doctor`; returns the exit code. */
 export function doctorCommand(cwd: string = process.cwd()): number {
   const root = repoRoot(cwd)
   if (root === undefined) {
-    console.error('kime doctor: not inside a git repository')
+    console.error('kimevo doctor: not inside a git repository')
     return 1
   }
-  if (findKimeDir(root) === undefined) {
-    console.error('FAIL  no .kime/config.json here or in the main checkout: run kime init')
+  if (findKimevoDir(root) === undefined) {
+    console.error('FAIL  no .kimevo/config.json here or in the main checkout: run kimevo init')
     return 1
   }
   let findings: Finding[]
   try {
-    const kime = load(cwd)
-    findings = kime === undefined ? [] : diagnose(kime)
+    const kimevo = load(cwd)
+    findings = kimevo === undefined ? [] : diagnose(kimevo)
   } catch (error) {
     findings = [fail(`config: ${(error as Error).message}`)]
   }

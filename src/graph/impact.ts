@@ -1,5 +1,5 @@
 /**
- * `kime impact <file | path#symbol> … [--json]` and `kime impact --changed`: what a change reaches.
+ * `kimevo impact <file | path#symbol> … [--json]` and `kimevo impact --changed`: what a change reaches.
  *
  * - tests: every test that reaches the changed code through imports (what to re-run);
  * - dependents: direct importers listed, transitive ones counted by package;
@@ -8,7 +8,7 @@
  * With `#symbol`, only importers that import that symbol by name (or the whole module) count.
  */
 
-import type { Kime } from '../config'
+import type { Kimevo } from '../config'
 import { readRecords } from '../decisions/check'
 import { listOf, parseAnchor } from '../decisions/records'
 import { changedFiles } from '../git'
@@ -67,7 +67,7 @@ export function reach(
   return { direct, all }
 }
 
-export function impactOf(kime: Kime, targets: string[], structure: Structure = loadStructure(kime)): Impact {
+export function impactOf(kimevo: Kimevo, targets: string[], structure: Structure = loadStructure(kimevo)): Impact {
   const parsed = targets.map((target) => parseAnchor(target))
   const files = [...new Set(parsed.map((each) => each.file))]
   const known = files.filter((file) => structure.files[file] !== undefined)
@@ -90,8 +90,8 @@ export function impactOf(kime: Kime, targets: string[], structure: Structure = l
       (structure.files[file]?.resolvers ?? []).map((name) => ({ name, kind: operationsByName.get(name)?.kind ?? 'unknown', file }))
     ),
     tables: known.flatMap((file) => (structure.files[file]?.tables ?? []).map((name) => ({ name, file }))),
-    ontology: touchedOntologyLines(kime, files),
-    decisions: readRecords(kime)
+    ontology: touchedOntologyLines(kimevo, files),
+    decisions: readRecords(kimevo)
       .filter((record) => record.fields.status !== 'superseded')
       .filter((record) => listOf(record.fields.anchors).some((anchor) => changed.has(parseAnchor(anchor).file)))
       .map((record) => ({ file: record.file, title: record.title })),
@@ -134,19 +134,19 @@ export function renderImpact(impact: Impact): string {
   return lines.join('\n')
 }
 
-/** `kime impact`; returns the exit code. */
-export function impactCommand(kime: Kime, args: string[]): number {
+/** `kimevo impact`; returns the exit code. */
+export function impactCommand(kimevo: Kimevo, args: string[]): number {
   const isJson = args.includes('--json')
   const isChanged = args.includes('--changed')
-  const code = new RegExp(kime.config.codeFiles)
+  const code = new RegExp(kimevo.config.codeFiles)
   const targets = isChanged
-    ? changedFiles(kime.repoRoot, kime.config.baseRefs).filter((file) => code.test(file))
+    ? changedFiles(kimevo.repoRoot, kimevo.config.baseRefs).filter((file) => code.test(file))
     : args.filter((arg) => !arg.startsWith('--'))
   if (targets.length === 0) {
-    console.error(isChanged ? 'kime impact --changed: this branch changes no code files' : 'kime impact: name a file or path#symbol, or use --changed')
+    console.error(isChanged ? 'kimevo impact --changed: this branch changes no code files' : 'kimevo impact: name a file or path#symbol, or use --changed')
     return 1
   }
-  const impact = impactOf(kime, targets)
+  const impact = impactOf(kimevo, targets)
   console.log(isJson ? JSON.stringify(impact, null, 2) : renderImpact(impact))
   return 0
 }

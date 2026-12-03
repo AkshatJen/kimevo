@@ -2,7 +2,7 @@
  * Keeps the curated ontology honest: every reference resolves, and every anchor and path source
  * resolves in the code, the same way decision records are checked.
  *
- *   kime ontology check   check `.kime/ontology/`; exit non-zero on any problem
+ *   kimevo ontology check   check `.kimevo/ontology/`; exit non-zero on any problem
  */
 
 import { hasSymbol } from '../decisions/anchors'

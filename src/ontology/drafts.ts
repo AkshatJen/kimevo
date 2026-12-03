@@ -1,10 +1,10 @@
 /**
- * Ontology drafts: what `kime bootstrap` has an agent draft, in `.kime/ontology/drafts/` (the same
+ * Ontology drafts: what `kimevo bootstrap` has an agent draft, in `.kimevo/ontology/drafts/` (the same
  * layout as the live ontology), until a person reviews each entry. Agents do not rely on drafts.
  *
- *   kime ontology accept <id> | --all   check an entry against the live ontology and the code, then move it in
+ *   kimevo ontology accept <id> | --all   check an entry against the live ontology and the code, then move it in
  *                                       (an entity brings the drafted actors and integrations it needs)
- *   kime ontology reject <id> | --all   delete a draft entry
+ *   kimevo ontology reject <id> | --all   delete a draft entry
  */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -12,19 +12,19 @@ import path from 'node:path'
 
 import { Document, isSeq, parseDocument, type YAMLSeq } from 'yaml'
 
-import type { Kime } from '../config'
+import type { Kimevo } from '../config'
 import { applyPlan, planInit } from '../init/init'
 import { ontologyOf, ontologyProblems } from './command'
 import { type Described, type Entity, loadOntologyAt, ONTOLOGY_DIR, ONTOLOGY_DRAFTS, type Ontology, transitionsOf } from './model'
 
 type ListFile = 'actors.yaml' | 'integrations.yaml'
 
-export function draftsDir(kime: Kime): string {
-  return path.join(kime.kimeDir, ONTOLOGY_DIR, ONTOLOGY_DRAFTS)
+export function draftsDir(kimevo: Kimevo): string {
+  return path.join(kimevo.kimevoDir, ONTOLOGY_DIR, ONTOLOGY_DRAFTS)
 }
 
-export function loadDrafts(kime: Kime): Ontology {
-  return loadOntologyAt(draftsDir(kime), path.dirname(kime.kimeDir))
+export function loadDrafts(kimevo: Kimevo): Ontology {
+  return loadOntologyAt(draftsDir(kimevo), path.dirname(kimevo.kimevoDir))
 }
 
 function combine(a: Ontology, b: Ontology): Ontology {
@@ -39,14 +39,14 @@ function combine(a: Ontology, b: Ontology): Ontology {
 const only = (list: Described[], ids: Set<string>): Described[] => list.filter((node) => ids.has(node.id))
 
 /** Problems `extra` adds to the live ontology: those of live + extra that live alone does not have. */
-function addedProblems(kime: Kime, live: Ontology, extra: Ontology): string[] {
-  const before = new Set(ontologyProblems(kime, live))
-  return ontologyProblems(kime, combine(live, extra)).filter((problem) => !before.has(problem))
+function addedProblems(kimevo: Kimevo, live: Ontology, extra: Ontology): string[] {
+  const before = new Set(ontologyProblems(kimevo, live))
+  return ontologyProblems(kimevo, combine(live, extra)).filter((problem) => !before.has(problem))
 }
 
 /** Every problem with the drafts, checked together with the live ontology they will join. */
-export function checkOntologyDrafts(kime: Kime, drafts: Ontology = loadDrafts(kime)): string[] {
-  const live = ontologyOf(kime)
+export function checkOntologyDrafts(kimevo: Kimevo, drafts: Ontology = loadDrafts(kimevo)): string[] {
+  const live = ontologyOf(kimevo)
   // Ids are unique within a kind: a drafted actor may share an entity's id, not another actor's.
   const kinds: [string, Described[], Described[]][] = [
     ['entity', drafts.entities, live.entities],
@@ -60,10 +60,10 @@ export function checkOntologyDrafts(kime: Kime, drafts: Ontology = loadDrafts(ki
   const clashes = new Set(existing.map((problem) => problem.split(':')[0]))
   const problems = [
     ...existing,
-    ...addedProblems(kime, live, drafts).filter((problem) => !(/: id used twice$/.test(problem) && clashes.has(problem.split(':')[0]))),
+    ...addedProblems(kimevo, live, drafts).filter((problem) => !(/: id used twice$/.test(problem) && clashes.has(problem.split(':')[0]))),
   ]
-  if (drafts.entities.length > kime.config.bootstrap.maxEntities) {
-    problems.push(`${drafts.entities.length} drafted entities, past the cap of ${kime.config.bootstrap.maxEntities} (bootstrap.maxEntities); keep the most central`)
+  if (drafts.entities.length > kimevo.config.bootstrap.maxEntities) {
+    problems.push(`${drafts.entities.length} drafted entities, past the cap of ${kimevo.config.bootstrap.maxEntities} (bootstrap.maxEntities); keep the most central`)
   }
   return problems
 }
@@ -129,9 +129,9 @@ function planAccept(live: Ontology, drafts: Ontology, id: string, kind?: Kind): 
   return `no drafted ${kind ?? 'entity, actor or integration'} "${id}"`
 }
 
-function accept(kime: Kime, id: string, kind?: Kind): string | undefined {
-  const live = ontologyOf(kime)
-  const drafts = loadDrafts(kime)
+function accept(kimevo: Kimevo, id: string, kind?: Kind): string | undefined {
+  const live = ontologyOf(kimevo)
+  const drafts = loadDrafts(kimevo)
   const plan = planAccept(live, drafts, id, kind)
   if (typeof plan === 'string') {
     return plan
@@ -144,12 +144,12 @@ function accept(kime: Kime, id: string, kind?: Kind): string | undefined {
     integrations: only(drafts.integrations, integrationIds),
     problems: [],
   }
-  const problems = addedProblems(kime, live, extra)
+  const problems = addedProblems(kimevo, live, extra)
   if (problems.length > 0) {
     return `cannot accept ${id}:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`
   }
-  const liveDir = path.join(kime.kimeDir, ONTOLOGY_DIR)
-  const draftDir = draftsDir(kime)
+  const liveDir = path.join(kimevo.kimevoDir, ONTOLOGY_DIR)
+  const draftDir = draftsDir(kimevo)
   if (plan.entity) {
     const from = ['yaml', 'yml'].map((ext) => path.join(draftDir, 'entities', `${id}.${ext}`)).find((file) => existsSync(file))
     if (from) {
@@ -170,8 +170,8 @@ function accept(kime: Kime, id: string, kind?: Kind): string | undefined {
   return undefined
 }
 
-function reject(kime: Kime, id: string, kind?: Kind): string | undefined {
-  const dir = draftsDir(kime)
+function reject(kimevo: Kimevo, id: string, kind?: Kind): string | undefined {
+  const dir = draftsDir(kimevo)
   const entityFile =
     kind === undefined || kind === 'entity'
       ? ['yaml', 'yml'].map((ext) => path.join(dir, 'entities', `${id}.${ext}`)).find((file) => existsSync(file))
@@ -179,7 +179,7 @@ function reject(kime: Kime, id: string, kind?: Kind): string | undefined {
   if (entityFile) {
     rmSync(entityFile)
   } else {
-    const drafts = loadDrafts(kime)
+    const drafts = loadDrafts(kimevo)
     const file: ListFile | undefined =
       (kind === undefined || kind === 'actor') && drafts.actors.some((each) => each.id === id)
         ? 'actors.yaml'
@@ -210,13 +210,13 @@ function acceptOrder(drafts: Ontology): string[] {
   return done
 }
 
-/** `kime ontology accept|reject <id> | <kind>:<id> | --all`; returns the exit code. */
-export function draftsCommand(kime: Kime, action: 'accept' | 'reject', target: string | undefined): number {
+/** `kimevo ontology accept|reject <id> | <kind>:<id> | --all`; returns the exit code. */
+export function draftsCommand(kimevo: Kimevo, action: 'accept' | 'reject', target: string | undefined): number {
   if (target === undefined) {
-    console.error(`kime ontology ${action}: name a drafted id (or entity:<id>, actor:<id>, integration:<id>), or --all`)
+    console.error(`kimevo ontology ${action}: name a drafted id (or entity:<id>, actor:<id>, integration:<id>), or --all`)
     return 1
   }
-  const drafts = loadDrafts(kime)
+  const drafts = loadDrafts(kimevo)
   const named = (kind: Kind, list: Described[]): Target[] => list.map((node) => ({ kind, id: node.id }))
   const targets: Target[] =
     target === '--all'
@@ -230,10 +230,10 @@ export function draftsCommand(kime: Kime, action: 'accept' | 'reject', target: s
   let accepted = 0
   for (const each of targets) {
     // An actor or integration may already have come in with an entity.
-    if (target === '--all' && !stillDrafted(kime, each)) {
+    if (target === '--all' && !stillDrafted(kimevo, each)) {
       continue
     }
-    const problem = action === 'accept' ? accept(kime, each.id, each.kind) : reject(kime, each.id, each.kind)
+    const problem = action === 'accept' ? accept(kimevo, each.id, each.kind) : reject(kimevo, each.id, each.kind)
     if (problem !== undefined) {
       failures.push(problem)
     } else if (action === 'accept') {
@@ -241,7 +241,7 @@ export function draftsCommand(kime: Kime, action: 'accept' | 'reject', target: s
     }
   }
   if (accepted > 0) {
-    applyPlan(planInit(kime.repoRoot, {})) // the term table in .kime/AGENTS.md changed
+    applyPlan(planInit(kimevo.repoRoot, {})) // the term table in .kimevo/AGENTS.md changed
   }
   for (const failure of failures) {
     console.error(failure)
@@ -258,8 +258,8 @@ function parseTarget(target: string): Target {
   return match ? { kind: match[1] as Kind, id: match[2] ?? '' } : { id: target }
 }
 
-function stillDrafted(kime: Kime, target: Target): boolean {
-  const drafts = loadDrafts(kime)
+function stillDrafted(kimevo: Kimevo, target: Target): boolean {
+  const drafts = loadDrafts(kimevo)
   const list = target.kind === 'actor' ? drafts.actors : target.kind === 'integration' ? drafts.integrations : drafts.entities
   return list.some((node) => node.id === target.id)
 }

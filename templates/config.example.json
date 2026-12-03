@@ -3,7 +3,7 @@
   "mainRefs": ["main", "origin/main"],
   "codeFiles": "\\.(ts|tsx|js|jsx|mjs|cjs)$",
   "packageManager": "npm",
-  "ignoredPaths": [".claude/", ".kime/"],
+  "ignoredPaths": [".claude/", ".kimevo/"],
   "verify": {
     "full": [{ "name": "typecheck", "command": ["npx", "tsc", "--noEmit"] }],
     "projects": {

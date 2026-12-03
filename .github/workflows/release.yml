@@ -1,6 +1,6 @@
 # Publishes to npm when a version tag (v1.2.3) is pushed, with npm trusted publishing (OIDC): no
 # npm token is stored. Set it up once on npmjs.com: package settings > Trusted publishing > GitHub
-# Actions, repository AkshatJen/kime, workflow release.yml.
+# Actions, repository AkshatJen/kimevo, workflow release.yml.
 name: Release
 
 on:

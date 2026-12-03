@@ -5,7 +5,7 @@ import path from 'node:path'
 import { git } from '../git'
 
 /** Hooks are off for a session with this set to 1. */
-export function isSkipped(variable: 'KIME_SKIP_VERIFY' | 'KIME_SKIP_PR_SIZE'): boolean {
+export function isSkipped(variable: 'KIMEVO_SKIP_VERIFY' | 'KIMEVO_SKIP_PR_SIZE'): boolean {
   return process.env[variable] === '1'
 }
 
@@ -25,7 +25,7 @@ export function parseJson<T>(text: string): Partial<T> {
   }
 }
 
-/** The command that runs this Kime CLI again, for hooks that run a check as a child process. */
+/** The command that runs this Kimevo CLI again, for hooks that run a check as a child process. */
 export function selfCommand(): string[] {
   return [process.execPath, path.resolve(__dirname, '..', 'cli.js')]
 }

@@ -1,9 +1,9 @@
 /**
  * Runs the checks a change must pass before anyone (a person or an agent) calls it done:
  *
- *   kime verify                   every check, across the whole repo (`verify.full`)
- *   kime verify --changed         only the projects and tests this branch's changes touch, plus `verify.full`
- *   kime verify --with <suite>    also an opt-in suite (`verify.suites`), e.g. integration tests
+ *   kimevo verify                   every check, across the whole repo (`verify.full`)
+ *   kimevo verify --changed         only the projects and tests this branch's changes touch, plus `verify.full`
+ *   kimevo verify --with <suite>    also an opt-in suite (`verify.suites`), e.g. integration tests
  *
  * "This branch's changes" are the files that differ from where the branch left its base ref
  * (`baseRefs`), committed or not, plus new untracked files. A project is the nearest folder with a
@@ -17,7 +17,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import type { Kime, KimeConfig, StepConfig } from './config'
+import type { Kimevo, KimevoConfig, StepConfig } from './config'
 import { checkCommand } from './decisions/check'
 import { branchNumstat, changedFiles } from './git'
 import { impactOf } from './graph/impact'
@@ -25,7 +25,7 @@ import { ontologyCommand } from './ontology/command'
 import { ONTOLOGY_DIR } from './ontology/model'
 import { changedLines, sizeRules, sizeVerdict } from './size'
 
-/** A command to spawn, or a check Kime runs itself (returning its exit code). */
+/** A command to spawn, or a check Kimevo runs itself (returning its exit code). */
 export type Step = { name: string; cwd: string; command: string[] } | { name: string; run: () => number }
 
 type PackageScripts = Record<string, string | undefined>
@@ -50,7 +50,7 @@ function scriptsOf(root: string, project: string): PackageScripts {
   return (JSON.parse(readFileSync(manifest, 'utf8')) as { scripts?: PackageScripts }).scripts ?? {}
 }
 
-function run(pm: KimeConfig['packageManager'], script: string, ...args: string[]): string[] {
+function run(pm: KimevoConfig['packageManager'], script: string, ...args: string[]): string[] {
   const forwarded = args.length > 0 && pm === 'npm' ? ['--', ...args] : args
   return [pm, 'run', script, ...forwarded]
 }
@@ -61,7 +61,7 @@ export function stepsFromScripts(
   project: string,
   codeFiles: string[],
   scripts: PackageScripts,
-  pm: KimeConfig['packageManager'] = 'npm'
+  pm: KimevoConfig['packageManager'] = 'npm'
 ): Step[] {
   const cwd = path.join(root, project)
   const absolute = codeFiles.map((file) => path.join(root, file))
@@ -110,7 +110,7 @@ export function stepsFromConfig(root: string, project: string, codeFiles: string
 export function changedSteps(
   root: string,
   files: string[],
-  config: KimeConfig,
+  config: KimevoConfig,
   hasPackageJson: (dir: string) => boolean = (dir) => existsSync(path.join(root, dir, 'package.json')),
   readScripts: (project: string) => PackageScripts = (project) => scriptsOf(root, project)
 ): Step[] {
@@ -139,7 +139,7 @@ export function changedSteps(
  * Every check across the repo: the root package.json's typecheck, lint and test, then `verify.full`.
  * A `verify.full` step named like a detected one replaces it in place.
  */
-export function fullSteps(root: string, config: KimeConfig): Step[] {
+export function fullSteps(root: string, config: KimevoConfig): Step[] {
   const scripts = scriptsOf(root, '')
   const detected: Step[] = (['typecheck', 'lint', 'test'] as const)
     .filter((script) => scripts[script])
@@ -150,7 +150,7 @@ export function fullSteps(root: string, config: KimeConfig): Step[] {
 }
 
 /** Suites not asked for that the change may affect: worth telling the user they did not run. */
-export function suitesNotRun(config: KimeConfig, asked: string[], files: string[] | 'all'): string[] {
+export function suitesNotRun(config: KimevoConfig, asked: string[], files: string[] | 'all'): string[] {
   return Object.entries(config.verify.suites)
     .filter(([name]) => !asked.includes(name))
     .filter(
@@ -166,21 +166,21 @@ export function suitesNotRun(config: KimeConfig, asked: string[], files: string[
  * `--changed` runs each changed project's related tests. Tests in other projects can reach the change
  * through imports too (a shared library, say); this names those projects so they can be run.
  */
-export function otherProjectTests(kime: Kime, files: string[]): string | undefined {
-  const code = new RegExp(kime.config.codeFiles)
+export function otherProjectTests(kimevo: Kimevo, files: string[]): string | undefined {
+  const code = new RegExp(kimevo.config.codeFiles)
   const changedCode = files.filter((file) => code.test(file))
   if (changedCode.length === 0) {
     return undefined
   }
   try {
-    const hasPackageJson = (dir: string): boolean => existsSync(path.join(kime.repoRoot, dir, 'package.json'))
+    const hasPackageJson = (dir: string): boolean => existsSync(path.join(kimevo.repoRoot, dir, 'package.json'))
     const tested = new Set(changedCode.map((file) => projectOf(file, hasPackageJson)))
-    const outside = impactOf(kime, changedCode).tests.filter((test) => !tested.has(projectOf(test, hasPackageJson)))
+    const outside = impactOf(kimevo, changedCode).tests.filter((test) => !tested.has(projectOf(test, hasPackageJson)))
     if (outside.length === 0) {
       return undefined
     }
     const projects = [...new Set(outside.map((test) => projectOf(test, hasPackageJson) || '(root)'))].sort()
-    return `NOT RUN  ${outside.length} test file(s) in other projects reach this change (${projects.join(', ')}); \`kime impact --changed\` lists them`
+    return `NOT RUN  ${outside.length} test file(s) in other projects reach this change (${projects.join(', ')}); \`kimevo impact --changed\` lists them`
   } catch {
     return undefined // the graph is a hint; verify does not fail on it
   }
@@ -190,14 +190,14 @@ function argValues(args: string[], flag: string): string[] {
   return args.flatMap((arg, index) => (arg === flag && args[index + 1] !== undefined ? [args[index + 1] as string] : []))
 }
 
-/** `kime verify`; returns the exit code. */
-export function verifyCommand(kime: Kime, args: string[]): number {
-  const { repoRoot: root, config } = kime
+/** `kimevo verify`; returns the exit code. */
+export function verifyCommand(kimevo: Kimevo, args: string[]): number {
+  const { repoRoot: root, config } = kimevo
   const isOnlyChanged = args.includes('--changed')
   const suites = argValues(args, '--with')
   const unknown = suites.filter((name) => config.verify.suites[name] === undefined)
   if (unknown.length > 0) {
-    console.error(`kime verify: no suite named ${unknown.join(', ')} in .kime/config.json (verify.suites)`)
+    console.error(`kimevo verify: no suite named ${unknown.join(', ')} in .kimevo/config.json (verify.suites)`)
     return 1
   }
 
@@ -205,9 +205,9 @@ export function verifyCommand(kime: Kime, args: string[]): number {
   const steps: Step[] = [
     ...(isOnlyChanged ? changedSteps(root, files, config) : fullSteps(root, config)),
     // Decision records are cheap to check and any code change can break their anchors.
-    { name: 'check decisions', run: () => checkCommand(kime, isOnlyChanged ? ['--changed'] : []) },
-    ...(existsSync(path.join(kime.kimeDir, ONTOLOGY_DIR))
-      ? [{ name: 'check ontology', run: () => ontologyCommand(kime, 'check') }]
+    { name: 'check decisions', run: () => checkCommand(kimevo, isOnlyChanged ? ['--changed'] : []) },
+    ...(existsSync(path.join(kimevo.kimevoDir, ONTOLOGY_DIR))
+      ? [{ name: 'check ontology', run: () => ontologyCommand(kimevo, 'check') }]
       : []),
     ...suites.flatMap((name) => stepsFromConfig(root, '', [], config.verify.suites[name]?.steps ?? [])),
   ]
@@ -232,10 +232,10 @@ export function verifyCommand(kime: Kime, args: string[]): number {
     console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name} (${result.seconds}s)`)
   }
   for (const name of suitesNotRun(config, suites, isOnlyChanged ? files : 'all')) {
-    console.log(`NOT RUN  suite "${name}". If behaviour it covers changed, run: kime verify --with ${name}`)
+    console.log(`NOT RUN  suite "${name}". If behaviour it covers changed, run: kimevo verify --with ${name}`)
   }
   if (isOnlyChanged) {
-    const hint = otherProjectTests(kime, files)
+    const hint = otherProjectTests(kimevo, files)
     if (hint !== undefined) {
       console.log(hint)
     }

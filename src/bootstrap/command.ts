@@ -1,19 +1,19 @@
 /**
- * `kime bootstrap`: the one-time condensing of a repo's knowledge, done by any coding agent.
+ * `kimevo bootstrap`: the one-time condensing of a repo's knowledge, done by any coding agent.
  *
- *   kime bootstrap [--only rules,decisions,ontology]
- *                           gather the sources into `.kime/bootstrap/` (sources.json and BRIEF.md);
+ *   kimevo bootstrap [--only rules,decisions,ontology]
+ *                           gather the sources into `.kimevo/bootstrap/` (sources.json and BRIEF.md);
  *                           then an agent follows BRIEF.md to draft the chosen parts
- *   kime bootstrap check    check what the agent drafted for those parts
+ *   kimevo bootstrap check    check what the agent drafted for those parts
  *
- * Nothing drafted is used until a person accepts it (`kime rules accept`, `kime decisions accept`,
- * `kime ontology accept`).
+ * Nothing drafted is used until a person accepts it (`kimevo rules accept`, `kimevo decisions accept`,
+ * `kimevo ontology accept`).
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import type { Kime } from '../config'
+import type { Kimevo } from '../config'
 import { checkDrafts, nextNumber, readDrafts } from '../decisions/drafts'
 import { loadStructure } from '../graph/structure'
 import { checkOntologyDrafts, draftsDir, loadDrafts } from '../ontology/drafts'
@@ -41,12 +41,12 @@ export type BootstrapSources = Sources & {
   }
 }
 
-function rulesSection(kime: Kime, sources: Sources): string[] {
+function rulesSection(kimevo: Kimevo, sources: Sources): string[] {
   const instructionList = sources.instructions.map((doc) => `\`${doc.path}\``).join(', ') || 'none found'
   return [
-    `Draft \`.kime/${RULES_DRAFT}\``,
+    `Draft \`.kimevo/${RULES_DRAFT}\``,
     '',
-    `- Short imperative bullets (\`- \`), grouped under \`## Topic\` headings; at most ${kime.config.rules.maxLines} lines in all.`,
+    `- Short imperative bullets (\`- \`), grouped under \`## Topic\` headings; at most ${kimevo.config.rules.maxLines} lines in all.`,
     '- Keep what an agent must follow when changing code here: conventions, constraints, workflow,',
     '  where things go, what never to do. Leave out setup steps, history, and what the code makes obvious.',
     '- Every bullet cites where it comes from: `(source: path#Heading)` for a doc, and',
@@ -65,15 +65,15 @@ function rulesSection(kime: Kime, sources: Sources): string[] {
   ]
 }
 
-function decisionsSection(kime: Kime, next: string): string[] {
+function decisionsSection(kimevo: Kimevo, next: string): string[] {
   return [
-    `Draft up to ${kime.config.bootstrap.maxDrafts} decision records in \`.kime/decisions/drafts/\``,
+    `Draft up to ${kimevo.config.bootstrap.maxDrafts} decision records in \`.kimevo/decisions/drafts/\``,
     '',
     '- Only choices whose reasons a source states: an alternative rejected, a constraint, an incident.',
     '  A code comment that gives the reason is a source: cite it in `sources` as `path#symbol`. A choice',
     '  the code makes without saying why (a comment that only says what it does) is a rule, not a decision.',
     '  Most valuable first: decisions a change could silently break.',
-    `- Copy \`.kime/decisions/TEMPLATE.md\`; the format is in \`.kime/decisions/README.md\`. Number them from`,
+    `- Copy \`.kimevo/decisions/TEMPLATE.md\`; the format is in \`.kimevo/decisions/README.md\`. Number them from`,
     `  ${next} upward (\`${next}-kebab-case-title.md\`), with \`status: proposed\`.`,
     '- Anchors must name real files and symbols; evidence must name real tests, a parameterised one',
     '  (`it.each`) by its title as written, placeholders included (`hides it in the %s view`). Cite the',
@@ -86,19 +86,19 @@ function decisionsSection(kime: Kime, next: string): string[] {
   ]
 }
 
-function ontologySection(kime: Kime): string[] {
+function ontologySection(kimevo: Kimevo): string[] {
   return [
-    'Draft the ontology in `.kime/ontology/drafts/`',
+    'Draft the ontology in `.kimevo/ontology/drafts/`',
     '',
-    '- Same layout and format as the live ontology (`.kime/ontology/README.md`): one file per entity in',
+    '- Same layout and format as the live ontology (`.kimevo/ontology/README.md`): one file per entity in',
     '  `drafts/entities/<id>.yaml`, actors in `drafts/actors.yaml`, integrations in `drafts/integrations.yaml`.',
-    `- At most ${kime.config.bootstrap.maxEntities} entities, the most central to the domain first, plus the actors and`,
-    '  integrations they need. Skip ids already in the live ontology (`.kime/ontology/`).',
+    `- At most ${kimevo.config.bootstrap.maxEntities} entities, the most central to the domain first, plus the actors and`,
+    '  integrations they need. Skip ids already in the live ontology (`.kimevo/ontology/`).',
     '- Definitions, aliases and terms to avoid come from the glossaries and docs; cite them in `sources`.',
     '  Keep each definition to one sentence: it is inlined into every agent\'s context.',
     '- Anchor each entity to the code that holds it, and set `stored_in` to its tables. `sources.json`',
-    '  lists the tables, API operations and packages (`graph`); `kime q <table or operation>` and',
-    '  `kime impact <file>` show where things are in the code.',
+    '  lists the tables, API operations and packages (`graph`); `kimevo q <table or operation>` and',
+    '  `kimevo impact <file>` show where things are in the code.',
     '- Lifecycles come from the code: status values and state machines, with the code\'s own names for',
     '  states and transitions. Anchor each transition to where the code enforces it, and list as its',
     '  actors only those the code allows. Leave out any state or transition the code does not show.',
@@ -111,44 +111,44 @@ function ontologySection(kime: Kime): string[] {
 }
 
 /** The task an agent follows to draft the chosen parts. */
-export function brief(kime: Kime, sources: BootstrapSources, next: string): string {
+export function brief(kimevo: Kimevo, sources: BootstrapSources, next: string): string {
   const parts = sources.parts
   const lines = [
-    '# Kime bootstrap brief',
+    '# Kimevo bootstrap brief',
     '',
     'Condense this repo\'s knowledge into files coding agents keep in context. Work only from the',
-    'sources indexed in `.kime/bootstrap/sources.json` (instruction files, docs biggest first, tool',
+    'sources indexed in `.kimevo/bootstrap/sources.json` (instruction files, docs biggest first, tool',
     `configs${sources.graph ? ', and a summary of the code graph' : ''}) and the code itself; read each file's text`,
-    'yourself. Do not edit any file outside `.kime/`. You may run `kime verify` (the repo\'s own checks:',
-    `${verifyList(kime)}) to confirm what the code does; tell the user about any file they create or change.`,
+    'yourself. Do not edit any file outside `.kimevo/`. You may run `kimevo verify` (the repo\'s own checks:',
+    `${verifyList(kimevo)}) to confirm what the code does; tell the user about any file they create or change.`,
     '',
     '- Use only those sources: not your memory, earlier conversations or other context. If you know',
     '  something relevant that no source says, tell the user instead of writing it down.',
     '- A doc that marks itself superseded, outdated or work in progress is not a source. A doc that only',
     '  hints it may be stale ("not re-read since …") is still one, but name it to the user as possibly stale.',
     '- Where docs contradict each other or the code, do not settle it yourself: leave the point out of',
-    `  the drafts and list it in \`.kime/${BOOTSTRAP_DIR}/${CONFLICTS}\`, one bullet each: what each side says,`,
+    `  the drafts and list it in \`.kimevo/${BOOTSTRAP_DIR}/${CONFLICTS}\`, one bullet each: what each side says,`,
     '  citing both sides, `(doc: path#Heading)` and `(code: path#symbol)` (or two `doc:`s). The check resolves them.',
     `- A part that yields nothing the sources support is fine: say why under \`## <part>\` in`,
-    `  \`.kime/${BOOTSTRAP_DIR}/${SKIPPED}\` (parts: ${parts.join(', ')}), or the check fails.`,
+    `  \`.kimevo/${BOOTSTRAP_DIR}/${SKIPPED}\` (parts: ${parts.join(', ')}), or the check fails.`,
   ]
   const sections: string[][] = [
-    ...(parts.includes('rules') ? [rulesSection(kime, sources)] : []),
-    ...(parts.includes('decisions') ? [decisionsSection(kime, next)] : []),
-    ...(parts.includes('ontology') ? [ontologySection(kime)] : []),
+    ...(parts.includes('rules') ? [rulesSection(kimevo, sources)] : []),
+    ...(parts.includes('decisions') ? [decisionsSection(kimevo, next)] : []),
+    ...(parts.includes('ontology') ? [ontologySection(kimevo)] : []),
   ]
   const review = [
-    ...(parts.includes('rules') ? [`\`.kime/${RULES_DRAFT}\`, then \`kime rules accept\``] : []),
-    ...(parts.includes('decisions') ? ['each draft record, then `kime decisions accept <number>` or `reject <number>`'] : []),
-    ...(parts.includes('ontology') ? ['each drafted ontology entry, then `kime ontology accept <id>` (or `--all`) or `reject <id>`'] : []),
+    ...(parts.includes('rules') ? [`\`.kimevo/${RULES_DRAFT}\`, then \`kimevo rules accept\``] : []),
+    ...(parts.includes('decisions') ? ['each draft record, then `kimevo decisions accept <number>` or `reject <number>`'] : []),
+    ...(parts.includes('ontology') ? ['each drafted ontology entry, then `kimevo ontology accept <id>` (or `--all`) or `reject <id>`'] : []),
   ]
   sections.push([
     'Check, then hand over',
     '',
-    '- Run `kime bootstrap check` until it passes.',
+    '- Run `kimevo bootstrap check` until it passes.',
     `- Tell the user what you drafted, what you left out, the conflicts (\`${CONFLICTS}\`) to settle, and`,
     `  that nothing is used until they review it: ${review.join('; ')}.`,
-    ...(kime.config.visibility === 'local' ? ['- `.kime/` is private to this machine: never mention it in commits, PRs or tracked files.'] : []),
+    ...(kimevo.config.visibility === 'local' ? ['- `.kimevo/` is private to this machine: never mention it in commits, PRs or tracked files.'] : []),
   ])
   sections.forEach((section, index) => {
     lines.push('', `## ${index + 1}. ${section[0]}`, ...section.slice(1))
@@ -156,14 +156,14 @@ export function brief(kime: Kime, sources: BootstrapSources, next: string): stri
   return `${lines.join('\n')}\n`
 }
 
-function sourcesFile(kime: Kime): string {
-  return path.join(kime.kimeDir, BOOTSTRAP_DIR, 'sources.json')
+function sourcesFile(kimevo: Kimevo): string {
+  return path.join(kimevo.kimevoDir, BOOTSTRAP_DIR, 'sources.json')
 }
 
-export function gatherSources(kime: Kime, parts: Part[]): BootstrapSources {
-  const sources: BootstrapSources = { ...gather(kime.repoRoot, kime.config.visibility), parts }
+export function gatherSources(kimevo: Kimevo, parts: Part[]): BootstrapSources {
+  const sources: BootstrapSources = { ...gather(kimevo.repoRoot, kimevo.config.visibility), parts }
   if (parts.includes('ontology')) {
-    const structure = loadStructure(kime)
+    const structure = loadStructure(kimevo)
     sources.graph = {
       packages: structure.packages,
       tables: structure.tables.map((table) => ({ name: table.name, columns: table.columns })),
@@ -173,12 +173,12 @@ export function gatherSources(kime: Kime, parts: Part[]): BootstrapSources {
   return sources
 }
 
-function gatherCommand(kime: Kime, parts: Part[]): number {
-  const sources = gatherSources(kime, parts)
-  const dir = path.join(kime.kimeDir, BOOTSTRAP_DIR)
+function gatherCommand(kimevo: Kimevo, parts: Part[]): number {
+  const sources = gatherSources(kimevo, parts)
+  const dir = path.join(kimevo.kimevoDir, BOOTSTRAP_DIR)
   mkdirSync(dir, { recursive: true })
-  writeFileSync(sourcesFile(kime), `${JSON.stringify(sources, null, 2)}\n`)
-  writeFileSync(path.join(dir, 'BRIEF.md'), brief(kime, sources, nextNumber(kime)))
+  writeFileSync(sourcesFile(kimevo), `${JSON.stringify(sources, null, 2)}\n`)
+  writeFileSync(path.join(dir, 'BRIEF.md'), brief(kimevo, sources, nextNumber(kimevo)))
   const lines = (docs: { lines: number }[]): number => docs.reduce((sum, doc) => sum + doc.lines, 0)
   console.log(`Gathered for ${parts.join(', ')} into ${dir}:`)
   console.log(`  ${sources.instructions.length} instruction file(s), ${lines(sources.instructions)} lines`)
@@ -187,13 +187,13 @@ function gatherCommand(kime: Kime, parts: Part[]): number {
   if (sources.graph) {
     console.log(`  code graph: ${sources.graph.tables.length} tables, ${sources.graph.operations.length} API operations, ${sources.graph.packages.length} packages`)
   }
-  console.log('\nNext: have your coding agent follow .kime/bootstrap/BRIEF.md (in Claude Code: the kime-bootstrap skill).')
+  console.log('\nNext: have your coding agent follow .kimevo/bootstrap/BRIEF.md (in Claude Code: the kimevo-bootstrap skill).')
   return 0
 }
 
-/** The parts the last `kime bootstrap` asked for; all of them when it recorded none. */
-function lastParts(kime: Kime): Part[] {
-  const file = sourcesFile(kime)
+/** The parts the last `kimevo bootstrap` asked for; all of them when it recorded none. */
+function lastParts(kimevo: Kimevo): Part[] {
+  const file = sourcesFile(kimevo)
   if (!existsSync(file)) {
     return [...PARTS]
   }
@@ -201,20 +201,20 @@ function lastParts(kime: Kime): Part[] {
   return parts && parts.length > 0 ? parts : [...PARTS]
 }
 
-/** The steps `kime verify` runs, named for the brief. */
-function verifyList(kime: Kime): string {
-  const steps = fullSteps(kime.repoRoot, kime.config).map((step) => step.name)
+/** The steps `kimevo verify` runs, named for the brief. */
+function verifyList(kimevo: Kimevo): string {
+  const steps = fullSteps(kimevo.repoRoot, kimevo.config).map((step) => step.name)
   return steps.length > 0 ? steps.join(', ') : 'none configured'
 }
 
 /** Problems with `CONFLICTS.md`: each bullet cites two sides, `doc:` / `code:`, that resolve. */
-export function conflictProblems(kime: Kime): string[] {
-  const file = path.join(kime.kimeDir, BOOTSTRAP_DIR, CONFLICTS)
+export function conflictProblems(kimevo: Kimevo): string[] {
+  const file = path.join(kimevo.kimevoDir, BOOTSTRAP_DIR, CONFLICTS)
   if (!existsSync(file)) {
     return []
   }
-  const label = `.kime/${BOOTSTRAP_DIR}/${CONFLICTS}`
-  const repo = { exists: (each: string) => existsSync(path.join(kime.repoRoot, each)), read: (each: string) => readFileSync(path.join(kime.repoRoot, each), 'utf8') }
+  const label = `.kimevo/${BOOTSTRAP_DIR}/${CONFLICTS}`
+  const repo = { exists: (each: string) => existsSync(path.join(kimevo.repoRoot, each)), read: (each: string) => readFileSync(path.join(kimevo.repoRoot, each), 'utf8') }
   return parseRules(readFileSync(file, 'utf8'), ['doc', 'code']).flatMap((conflict) => [
     ...(conflict.citations.length < 2 ? [`${label}:${conflict.line}: cite both sides, (doc: path#Heading) and (code: path#symbol)`] : []),
     ...conflict.citations.flatMap((citation) => {
@@ -225,8 +225,8 @@ export function conflictProblems(kime: Kime): string[] {
 }
 
 /** The parts `SKIPPED.md` gives a reason for: a `## <part>` heading followed by some text. */
-export function skippedParts(kime: Kime): Part[] {
-  const file = path.join(kime.kimeDir, BOOTSTRAP_DIR, SKIPPED)
+export function skippedParts(kimevo: Kimevo): Part[] {
+  const file = path.join(kimevo.kimevoDir, BOOTSTRAP_DIR, SKIPPED)
   if (!existsSync(file)) {
     return []
   }
@@ -241,39 +241,39 @@ export function skippedParts(kime: Kime): Part[] {
 }
 
 /** Whether a part produced any drafts. */
-function drafted(kime: Kime, part: Part): boolean {
+function drafted(kimevo: Kimevo, part: Part): boolean {
   if (part === 'rules') {
-    return existsSync(path.join(kime.kimeDir, RULES_DRAFT))
+    return existsSync(path.join(kimevo.kimevoDir, RULES_DRAFT))
   }
   if (part === 'decisions') {
-    return readDrafts(kime).length > 0
+    return readDrafts(kimevo).length > 0
   }
-  const drafts = loadDrafts(kime)
+  const drafts = loadDrafts(kimevo)
   return drafts.entities.length + drafts.actors.length + drafts.integrations.length > 0
 }
 
-export function checkProblems(kime: Kime, parts: Part[]): string[] {
-  const skipped = skippedParts(kime)
-  const empty = parts.filter((part) => !drafted(kime, part))
+export function checkProblems(kimevo: Kimevo, parts: Part[]): string[] {
+  const skipped = skippedParts(kimevo)
+  const empty = parts.filter((part) => !drafted(kimevo, part))
   return [
     ...empty
       .filter((part) => !skipped.includes(part))
-      .map((part) => `${part}: nothing drafted; draft it, or say why under "## ${part}" in .kime/${BOOTSTRAP_DIR}/${SKIPPED}`),
-    ...(parts.includes('rules') && !empty.includes('rules') ? rulesProblems(kime, RULES_DRAFT) : []),
-    ...(parts.includes('decisions') ? checkDrafts(kime) : []),
-    ...(parts.includes('ontology') ? checkOntologyDrafts(kime) : []),
-    ...conflictProblems(kime),
+      .map((part) => `${part}: nothing drafted; draft it, or say why under "## ${part}" in .kimevo/${BOOTSTRAP_DIR}/${SKIPPED}`),
+    ...(parts.includes('rules') && !empty.includes('rules') ? rulesProblems(kimevo, RULES_DRAFT) : []),
+    ...(parts.includes('decisions') ? checkDrafts(kimevo) : []),
+    ...(parts.includes('ontology') ? checkOntologyDrafts(kimevo) : []),
+    ...conflictProblems(kimevo),
   ]
 }
 
-function checkCommand(kime: Kime): number {
-  const parts = lastParts(kime)
+function checkCommand(kimevo: Kimevo): number {
+  const parts = lastParts(kimevo)
   if (parts.includes('ontology')) {
-    for (const name of emptyListFiles(draftsDir(kime))) {
-      console.warn(`warning: .kime/${ONTOLOGY_DIR}/${ONTOLOGY_DRAFTS}/${name} is empty; delete it`)
+    for (const name of emptyListFiles(draftsDir(kimevo))) {
+      console.warn(`warning: .kimevo/${ONTOLOGY_DIR}/${ONTOLOGY_DRAFTS}/${name} is empty; delete it`)
     }
   }
-  const problems = checkProblems(kime, parts)
+  const problems = checkProblems(kimevo, parts)
   if (problems.length > 0) {
     console.error(`${problems.length} problem(s) in the bootstrap drafts:`)
     for (const problem of problems) {
@@ -284,45 +284,45 @@ function checkCommand(kime: Kime): number {
   const drafted: string[] = []
   const next: string[] = []
   if (parts.includes('rules')) {
-    drafted.push(`.kime/${RULES_DRAFT}`)
-    next.push('kime rules accept')
+    drafted.push(`.kimevo/${RULES_DRAFT}`)
+    next.push('kimevo rules accept')
   }
   if (parts.includes('decisions')) {
-    drafted.push(`${readDrafts(kime).length} draft record(s)`)
-    next.push('kime decisions accept <number>   (or reject <number>)')
+    drafted.push(`${readDrafts(kimevo).length} draft record(s)`)
+    next.push('kimevo decisions accept <number>   (or reject <number>)')
   }
   if (parts.includes('ontology')) {
-    const drafts = loadDrafts(kime)
+    const drafts = loadDrafts(kimevo)
     drafted.push(`${drafts.entities.length} entities, ${drafts.actors.length} actors and ${drafts.integrations.length} integrations drafted`)
-    next.push('kime ontology accept <id> | --all   (or reject <id>)')
+    next.push('kimevo ontology accept <id> | --all   (or reject <id>)')
   }
   console.log(`${drafted.join('; ')}: all check out. Review them, then:`)
   for (const each of next) {
     console.log(`  ${each}`)
   }
-  const conflicts = path.join(kime.kimeDir, BOOTSTRAP_DIR, CONFLICTS)
+  const conflicts = path.join(kimevo.kimevoDir, BOOTSTRAP_DIR, CONFLICTS)
   if (existsSync(conflicts)) {
     const count = parseRules(readFileSync(conflicts, 'utf8'), ['doc', 'code']).length
-    console.log(`\n${count} conflict(s) between docs and code to settle: .kime/${BOOTSTRAP_DIR}/${CONFLICTS}`)
+    console.log(`\n${count} conflict(s) between docs and code to settle: .kimevo/${BOOTSTRAP_DIR}/${CONFLICTS}`)
   }
   return 0
 }
 
-/** `kime bootstrap [--only parts] | check`; returns the exit code. */
-export function bootstrapCommand(kime: Kime, args: string[]): number {
+/** `kimevo bootstrap [--only parts] | check`; returns the exit code. */
+export function bootstrapCommand(kimevo: Kimevo, args: string[]): number {
   if (args[0] === 'check') {
-    return checkCommand(kime)
+    return checkCommand(kimevo)
   }
   const onlyAt = args.indexOf('--only')
   if (args.length > 0 && onlyAt === -1) {
-    console.error('kime bootstrap: run it alone (or with --only rules,decisions,ontology) to gather, or "check" to check the drafts')
+    console.error('kimevo bootstrap: run it alone (or with --only rules,decisions,ontology) to gather, or "check" to check the drafts')
     return 1
   }
   const parts = onlyAt === -1 ? [...PARTS] : (args[onlyAt + 1] ?? '').split(',').map((part) => part.trim())
   const unknown = parts.filter((part) => !(PARTS as readonly string[]).includes(part))
   if (unknown.length > 0 || parts.length === 0) {
-    console.error(`kime bootstrap --only: unknown part ${unknown.join(', ') || '(none)'}; parts: ${PARTS.join(', ')}`)
+    console.error(`kimevo bootstrap --only: unknown part ${unknown.join(', ') || '(none)'}; parts: ${PARTS.join(', ')}`)
     return 1
   }
-  return gatherCommand(kime, parts as Part[])
+  return gatherCommand(kimevo, parts as Part[])
 }

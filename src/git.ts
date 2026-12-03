@@ -1,4 +1,4 @@
-/** Git queries Kime needs: where the checkout is, and what this branch changes. */
+/** Git queries Kimevo needs: where the checkout is, and what this branch changes. */
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'

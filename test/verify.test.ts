@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { DEFAULTS, type KimeConfig, merge } from '../src/config'
+import { DEFAULTS, type KimevoConfig, merge } from '../src/config'
 import { changedSteps, fullSteps, projectOf, type Step, stepsFromScripts, suitesNotRun } from '../src/verify'
 
 const ROOT = '/repo'
@@ -56,7 +56,7 @@ describe('stepsFromScripts', () => {
 })
 
 describe('changedSteps', () => {
-  const config: KimeConfig = merge(DEFAULTS, {
+  const config: KimevoConfig = merge(DEFAULTS, {
     verify: {
       projects: {
         '': [
@@ -96,7 +96,7 @@ describe('changedSteps', () => {
 })
 
 describe('suitesNotRun', () => {
-  const config: KimeConfig = merge(DEFAULTS, {
+  const config: KimevoConfig = merge(DEFAULTS, {
     verify: {
       suites: {
         api: { steps: [], affects: ['apps/api/'] },
@@ -123,7 +123,7 @@ describe('merge', () => {
 
 describe('fullSteps', () => {
   it('runs the detected scripts plus verify.full, which replaces a step of the same name', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'kime-full-'))
+    const root = mkdtempSync(path.join(tmpdir(), 'kimevo-full-'))
     try {
       writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { lint: 'eslint .', test: 'vitest run' } }))
       const config = merge(DEFAULTS, {

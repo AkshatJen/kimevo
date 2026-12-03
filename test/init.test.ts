@@ -7,7 +7,7 @@ import { load } from '../src/config'
 import { diagnose, type Finding } from '../src/init/doctor'
 import { applyPlan, type InitOptions, initCommand, planInit } from '../src/init/init'
 import { HASH, MARKDOWN, readSection, removeSection, upsertSection } from '../src/init/sections'
-import { hasCurrentKimeHooks, hookCommand, type Settings, withKimeHooks, withoutKimeHooks } from '../src/init/settings'
+import { hasCurrentKimevoHooks, hookCommand, type Settings, withKimevoHooks, withoutKimevoHooks } from '../src/init/settings'
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
@@ -27,7 +27,7 @@ afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: tr
 
 /** A Node repo with a commit on main and an origin/main to diff against. */
 function repo(files: Record<string, string> = {}): string {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-init-')))
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-init-')))
   roots.push(root)
   git(root, 'init', '-q', '-b', 'main')
   git(root, 'config', 'user.email', 'test@example.com')
@@ -77,69 +77,69 @@ describe('settings', () => {
     hooks: { Stop: [{ hooks: [{ type: 'command', command: 'my-own-check' }] }] },
   }
 
-  it('adds Kime hooks after the user\'s own, once, and removes only them', () => {
-    const added = withKimeHooks(withKimeHooks(mine))
-    expect(hasCurrentKimeHooks(added)).toBe(true)
+  it('adds Kimevo hooks after the user\'s own, once, and removes only them', () => {
+    const added = withKimevoHooks(withKimevoHooks(mine))
+    expect(hasCurrentKimevoHooks(added)).toBe(true)
     expect(added.hooks?.Stop).toHaveLength(2)
     expect(added.hooks?.Stop?.[1]?.hooks[0]?.command).toBe(hookCommand('stop'))
-    expect(withoutKimeHooks(added)).toEqual(mine)
+    expect(withoutKimevoHooks(added)).toEqual(mine)
   })
 
-  it('guards each command so machines without kime skip it', () => {
-    expect(hookCommand('stop')).toBe('command -v kime >/dev/null 2>&1 || exit 0; kime hook stop')
+  it('guards each command so machines without kimevo skip it', () => {
+    expect(hookCommand('stop')).toBe('command -v kimevo >/dev/null 2>&1 || exit 0; kimevo hook stop')
   })
 })
 
-describe('kime init, local mode', () => {
-  it('sets up .kime, pointers, hooks and the exclude file, and doctor finds it wired', () => {
+describe('kimevo init, local mode', () => {
+  it('sets up .kimevo, pointers, hooks and the exclude file, and doctor finds it wired', () => {
     const root = repo()
     const plan = init(root)
     expect(changed(plan)).toEqual([
       '.claude/settings.local.json',
       '.git/info/exclude',
-      '.kime/AGENTS.md',
-      '.kime/config.json',
-      '.kime/decisions/README.md',
-      '.kime/decisions/TEMPLATE.md',
-      '.kime/decisions/confirmed/.gitkeep',
-      '.kime/decisions/pending/.gitkeep',
-      '.kime/ontology/README.md',
-      '.kime/ontology/entities/.gitkeep',
+      '.kimevo/AGENTS.md',
+      '.kimevo/config.json',
+      '.kimevo/decisions/README.md',
+      '.kimevo/decisions/TEMPLATE.md',
+      '.kimevo/decisions/confirmed/.gitkeep',
+      '.kimevo/decisions/pending/.gitkeep',
+      '.kimevo/ontology/README.md',
+      '.kimevo/ontology/entities/.gitkeep',
       'AGENTS.md',
       'CLAUDE.local.md',
     ])
-    expect(JSON.parse(readText(root, '.kime/config.json'))).toEqual({
+    expect(JSON.parse(readText(root, '.kimevo/config.json'))).toEqual({
       visibility: 'local',
       baseRefs: ['origin/main', 'main'],
       mainRefs: ['main', 'origin/main'],
       packageManager: 'npm',
     })
-    expect(readText(root, 'CLAUDE.local.md')).toContain('@.kime/AGENTS.md')
-    expect(readText(root, '.kime/AGENTS.md')).toContain('Never mention them')
-    expect(git(root, 'status', '--porcelain')).toBe('') // everything Kime wrote is ignored
-    expect(problems(diagnose(load(root)!, '/usr/local/bin/kime'))).toEqual([])
+    expect(readText(root, 'CLAUDE.local.md')).toContain('@.kimevo/AGENTS.md')
+    expect(readText(root, '.kimevo/AGENTS.md')).toContain('Never mention them')
+    expect(git(root, 'status', '--porcelain')).toBe('') // everything Kimevo wrote is ignored
+    expect(problems(diagnose(load(root)!, '/usr/local/bin/kimevo'))).toEqual([])
   })
 
   it('changes nothing on a re-run, and keeps the user\'s config and records', () => {
     const root = repo()
     init(root)
-    write(root, '.kime/config.json', JSON.stringify({ visibility: 'local', size: { warn: 99 } }))
-    write(root, '.kime/decisions/confirmed/0001-a.md', 'mine')
+    write(root, '.kimevo/config.json', JSON.stringify({ visibility: 'local', size: { warn: 99 } }))
+    write(root, '.kimevo/decisions/confirmed/0001-a.md', 'mine')
     const again = init(root)
-    expect(changed(again)).toEqual(['.kime/AGENTS.md']) // only the size in the instructions changed
-    expect(readText(root, '.kime/AGENTS.md')).toContain('about 99 changed lines')
-    expect(readText(root, '.kime/decisions/confirmed/0001-a.md')).toBe('mine')
+    expect(changed(again)).toEqual(['.kimevo/AGENTS.md']) // only the size in the instructions changed
+    expect(readText(root, '.kimevo/AGENTS.md')).toContain('about 99 changed lines')
+    expect(readText(root, '.kimevo/decisions/confirmed/0001-a.md')).toBe('mine')
     expect(changed(planInit(root, {}))).toEqual([])
   })
 
   it('owns the format docs: rewrites an edited or outdated one to the current version', () => {
     const root = repo()
     init(root)
-    expect(readText(root, '.kime/ontology/README.md')).toMatch(/^<!-- managed by `kime init`/)
-    expect(readText(root, '.kime/decisions/TEMPLATE.md')).toMatch(/^---\n/) // copied into records: no header
-    write(root, '.kime/ontology/README.md', 'old version')
-    expect(changed(init(root))).toEqual(['.kime/ontology/README.md'])
-    expect(readText(root, '.kime/ontology/README.md')).toContain('## What the check enforces')
+    expect(readText(root, '.kimevo/ontology/README.md')).toMatch(/^<!-- managed by `kimevo init`/)
+    expect(readText(root, '.kimevo/decisions/TEMPLATE.md')).toMatch(/^---\n/) // copied into records: no header
+    write(root, '.kimevo/ontology/README.md', 'old version')
+    expect(changed(init(root))).toEqual(['.kimevo/ontology/README.md'])
+    expect(readText(root, '.kimevo/ontology/README.md')).toContain('## What the check enforces')
   })
 
   it('leaves a tracked AGENTS.md alone and says so', () => {
@@ -156,7 +156,7 @@ describe('kime init, local mode', () => {
     init(root)
     const settings = JSON.parse(readText(root, '.claude/settings.local.json')) as Settings
     expect(settings.permissions).toEqual({ allow: ['Bash(ls)'] })
-    expect(hasCurrentKimeHooks(settings)).toBe(true)
+    expect(hasCurrentKimevoHooks(settings)).toBe(true)
   })
 
   it('refuses settings it cannot parse', () => {
@@ -165,14 +165,14 @@ describe('kime init, local mode', () => {
     expect(planInit(root, {}).errors).toEqual(['.claude/settings.local.json is not valid JSON; fix it and re-run'])
   })
 
-  it('puts .kime in the main checkout when run from a worktree', () => {
+  it('puts .kimevo in the main checkout when run from a worktree', () => {
     const root = repo()
     const worktree = path.join(root, '.claude', 'worktrees', 'x')
     git(root, 'worktree', 'add', '-q', worktree, '-b', 'x')
     const plan = init(worktree)
     expect(plan.target).toBe(root)
-    expect(existsSync(path.join(root, '.kime', 'config.json'))).toBe(true)
-    expect(load(worktree)?.kimeDir).toBe(path.join(root, '.kime'))
+    expect(existsSync(path.join(root, '.kimevo', 'config.json'))).toBe(true)
+    expect(load(worktree)?.kimevoDir).toBe(path.join(root, '.kimevo'))
   })
 
   it('writes only what the chosen agents need', () => {
@@ -180,36 +180,36 @@ describe('kime init, local mode', () => {
     init(root, { agents: ['agents-md'] })
     expect(existsSync(path.join(root, 'CLAUDE.local.md'))).toBe(false)
     expect(existsSync(path.join(root, '.claude', 'settings.local.json'))).toBe(false)
-    expect(readText(root, '.kime/AGENTS.md')).not.toContain('Claude Code runs')
+    expect(readText(root, '.kimevo/AGENTS.md')).not.toContain('Claude Code runs')
   })
 })
 
-describe('kime init, tracked mode', () => {
-  it('uses the shared files and leaves .kime committable', () => {
+describe('kimevo init, tracked mode', () => {
+  it('uses the shared files and leaves .kimevo committable', () => {
     const root = repo({ 'CLAUDE.md': '# Project\n' })
     const plan = init(root, { visibility: 'tracked', base: 'origin/develop' })
     expect(changed(plan)).toEqual(expect.arrayContaining(['.claude/settings.json', 'AGENTS.md', 'CLAUDE.md']))
     expect(changed(plan)).not.toContain('.git/info/exclude')
-    expect(readText(root, 'CLAUDE.md')).toMatch(/^# Project\n\n<!-- kime:start/)
-    expect(readText(root, '.kime/AGENTS.md')).toContain('cite it by path')
-    expect(JSON.parse(readText(root, '.kime/config.json')).baseRefs).toEqual(['origin/develop', 'develop'])
-    expect(git(root, 'status', '--porcelain')).toContain('.kime/')
+    expect(readText(root, 'CLAUDE.md')).toMatch(/^# Project\n\n<!-- kimevo:start/)
+    expect(readText(root, '.kimevo/AGENTS.md')).toContain('cite it by path')
+    expect(JSON.parse(readText(root, '.kimevo/config.json')).baseRefs).toEqual(['origin/develop', 'develop'])
+    expect(git(root, 'status', '--porcelain')).toContain('.kimevo/')
   })
 
   it('refuses a flag that contradicts the config, and switches mode once the config says so', () => {
     const root = repo()
     init(root)
     expect(planInit(root, { visibility: 'tracked' }).errors[0]).toContain('set "visibility": "tracked"')
-    write(root, '.kime/config.json', JSON.stringify({ visibility: 'tracked' }))
+    write(root, '.kimevo/config.json', JSON.stringify({ visibility: 'tracked' }))
     const plan = init(root)
     expect(changed(plan)).toEqual(
       expect.arrayContaining(['.claude/settings.json', '.claude/settings.local.json', '.git/info/exclude', 'CLAUDE.local.md', 'CLAUDE.md'])
     )
-    // Files that held only Kime's part are deleted; the user's own content stays.
+    // Files that held only Kimevo's part are deleted; the user's own content stays.
     expect(existsSync(path.join(root, 'CLAUDE.local.md'))).toBe(false)
     expect(existsSync(path.join(root, '.claude/settings.local.json'))).toBe(false)
-    expect(readText(root, '.git/info/exclude')).not.toContain('kime:start')
-    expect(problems(diagnose(load(root)!, '/usr/local/bin/kime'))).toEqual([])
+    expect(readText(root, '.git/info/exclude')).not.toContain('kimevo:start')
+    expect(problems(diagnose(load(root)!, '/usr/local/bin/kimevo'))).toEqual([])
   })
 
   it('keeps what the user wrote in a local file when switching to tracked', () => {
@@ -217,14 +217,14 @@ describe('kime init, tracked mode', () => {
     write(root, '.claude/settings.local.json', JSON.stringify({ env: { A: '1' } }))
     write(root, 'CLAUDE.local.md', '# Mine\n')
     init(root)
-    write(root, '.kime/config.json', JSON.stringify({ visibility: 'tracked' }))
+    write(root, '.kimevo/config.json', JSON.stringify({ visibility: 'tracked' }))
     init(root)
     expect(JSON.parse(readText(root, '.claude/settings.local.json'))).toEqual({ env: { A: '1' } })
     expect(readText(root, 'CLAUDE.local.md').trim()).toBe('# Mine')
   })
 })
 
-describe('kime init arguments', () => {
+describe('kimevo init arguments', () => {
   const quietly = (run: () => number): number => {
     const log = jest.spyOn(console, 'log').mockImplementation(() => undefined)
     const error = jest.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -241,22 +241,22 @@ describe('kime init arguments', () => {
     expect(quietly(() => initCommand(['--help'], root))).toBe(0)
     expect(quietly(() => initCommand(['--trackd'], root))).toBe(1)
     expect(quietly(() => initCommand(['tracked'], root))).toBe(1)
-    expect(existsSync(path.join(root, '.kime'))).toBe(false)
+    expect(existsSync(path.join(root, '.kimevo'))).toBe(false)
     expect(quietly(() => initCommand(['--agents', 'claude', '--base', 'main', '--dry-run'], root))).toBe(0)
   })
 })
 
-describe('kime doctor', () => {
+describe('kimevo doctor', () => {
   it('reports what is missing or stale', () => {
     const root = repo()
     init(root)
     write(root, '.claude/settings.local.json', '{}')
-    write(root, '.kime/config.json', JSON.stringify({ visibility: 'local', size: { warn: 10 }, verify: { full: [{ name: 'x', command: ['no-such-tool-kime'] }] } }))
+    write(root, '.kimevo/config.json', JSON.stringify({ visibility: 'local', size: { warn: 10 }, verify: { full: [{ name: 'x', command: ['no-such-tool-kimevo'] }] } }))
     expect(problems(diagnose(load(root)!, null))).toEqual([
-      'FAIL kime is not on PATH, so every hook skips silently: npm i -g kime (or npm link in the Kime repo)',
-      'WARN instructions: .kime/AGENTS.md is out of date with the config, RULES.md or the ontology; re-run kime init',
-      'FAIL claude: no Kime hooks in .claude/settings.local.json; re-run kime init',
-      'FAIL verify: not on PATH: no-such-tool-kime',
+      'FAIL kimevo is not on PATH, so every hook skips silently: npm i -g kimevo (or npm link in the Kimevo repo)',
+      'WARN instructions: .kimevo/AGENTS.md is out of date with the config, RULES.md or the ontology; re-run kimevo init',
+      'FAIL claude: no Kimevo hooks in .claude/settings.local.json; re-run kimevo init',
+      'FAIL verify: not on PATH: no-such-tool-kimevo',
     ])
   })
 })

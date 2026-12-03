@@ -1,9 +1,9 @@
 /**
  * The curated ontology: the repo's domain as people would explain it, anchored to the code.
  *
- *   .kime/ontology/entities/<id>.yaml   one entity: definition, terms, relations, states, transitions
- *   .kime/ontology/actors.yaml          who acts: patient, support agent, system, ...
- *   .kime/ontology/integrations.yaml    external systems the code talks to
+ *   .kimevo/ontology/entities/<id>.yaml   one entity: definition, terms, relations, states, transitions
+ *   .kimevo/ontology/actors.yaml          who acts: patient, support agent, system, ...
+ *   .kimevo/ontology/integrations.yaml    external systems the code talks to
  *
  * The format is in the ontology README (templates/ontology/README.md).
  */
@@ -205,9 +205,9 @@ export function emptyListFiles(dir: string): string[] {
   })
 }
 
-/** The ontology in `<kimeDir>/ontology/`, with `labelBase` the folder paths in messages are relative to. */
-export function loadOntology(kimeDir: string, labelBase: string = path.dirname(kimeDir)): Ontology {
-  return loadOntologyAt(path.join(kimeDir, ONTOLOGY_DIR), labelBase)
+/** The ontology in `<kimevoDir>/ontology/`, with `labelBase` the folder paths in messages are relative to. */
+export function loadOntology(kimevoDir: string, labelBase: string = path.dirname(kimevoDir)): Ontology {
+  return loadOntologyAt(path.join(kimevoDir, ONTOLOGY_DIR), labelBase)
 }
 
 /** The ontology laid out in `dir` (the live one, or the drafts that mirror it). */

@@ -1,5 +1,5 @@
 /**
- * What the structural graph adds to `kime q`: where an ontology node lives (packages and folders of
+ * What the structural graph adds to `kimevo q`: where an ontology node lives (packages and folders of
  * its code, and the API operations implemented there), and answers for terms that are a table or an
  * API operation rather than a domain term.
  */

@@ -1,6 +1,6 @@
 /**
- * Kime's hook entries in a Claude Code settings file. Kime owns exactly the entries whose command
- * runs `kime hook`; every other setting and hook is kept as it is.
+ * Kimevo's hook entries in a Claude Code settings file. Kimevo owns exactly the entries whose command
+ * runs `kimevo hook`; every other setting and hook is kept as it is.
  */
 
 type HookCommand = { type: string; command: string; timeout?: number }
@@ -8,31 +8,31 @@ type HookGroup = { matcher?: string; hooks: HookCommand[] }
 export type Settings = { hooks?: Record<string, HookGroup[]>; [key: string]: unknown }
 
 /** event, tool matcher, hook name, timeout in seconds. */
-export const KIME_HOOKS: [event: string, matcher: string | undefined, hook: string, timeout: number][] = [
+export const KIMEVO_HOOKS: [event: string, matcher: string | undefined, hook: string, timeout: number][] = [
   ['Stop', undefined, 'stop', 1800],
   ['SessionStart', undefined, 'head-move', 120],
   ['UserPromptSubmit', undefined, 'head-move', 120],
   ['PreToolUse', 'Write|Edit|MultiEdit', 'pr-guard', 30],
 ]
 
-/** Skips silently where `kime` is not installed, so a teammate without it is not affected. */
+/** Skips silently where `kimevo` is not installed, so a teammate without it is not affected. */
 export function hookCommand(hook: string): string {
-  return `command -v kime >/dev/null 2>&1 || exit 0; kime hook ${hook}`
+  return `command -v kimevo >/dev/null 2>&1 || exit 0; kimevo hook ${hook}`
 }
 
-export function isKimeCommand(command: string): boolean {
-  return /(^|[;&|\s])kime hook /.test(command)
+export function isKimevoCommand(command: string): boolean {
+  return /(^|[;&|\s])kimevo hook /.test(command)
 }
 
-/** `settings` without Kime's hook entries; groups and events left empty are dropped. */
-export function withoutKimeHooks(settings: Settings): Settings {
+/** `settings` without Kimevo's hook entries; groups and events left empty are dropped. */
+export function withoutKimevoHooks(settings: Settings): Settings {
   if (settings.hooks === undefined) {
     return settings
   }
   const hooks: Record<string, HookGroup[]> = {}
   for (const [event, groups] of Object.entries(settings.hooks)) {
     const kept = groups
-      .map((group) => ({ ...group, hooks: group.hooks.filter((hook) => !isKimeCommand(hook.command)) }))
+      .map((group) => ({ ...group, hooks: group.hooks.filter((hook) => !isKimevoCommand(hook.command)) }))
       .filter((group) => group.hooks.length > 0)
     if (kept.length > 0) {
       hooks[event] = kept
@@ -42,11 +42,11 @@ export function withoutKimeHooks(settings: Settings): Settings {
   return Object.keys(hooks).length > 0 ? { ...rest, hooks } : rest
 }
 
-/** `settings` with exactly Kime's current hook entries, after the ones already there. */
-export function withKimeHooks(settings: Settings): Settings {
-  const clean = withoutKimeHooks(settings)
+/** `settings` with exactly Kimevo's current hook entries, after the ones already there. */
+export function withKimevoHooks(settings: Settings): Settings {
+  const clean = withoutKimevoHooks(settings)
   const hooks: Record<string, HookGroup[]> = { ...(clean.hooks ?? {}) }
-  for (const [event, matcher, hook, timeout] of KIME_HOOKS) {
+  for (const [event, matcher, hook, timeout] of KIMEVO_HOOKS) {
     const group: HookGroup = {
       ...(matcher === undefined ? {} : { matcher }),
       hooks: [{ type: 'command', command: hookCommand(hook), timeout }],
@@ -56,17 +56,17 @@ export function withKimeHooks(settings: Settings): Settings {
   return { ...clean, hooks }
 }
 
-/** Whether `settings` has every Kime hook entry, as the current version writes it. */
-export function hasCurrentKimeHooks(settings: Settings): boolean {
-  return KIME_HOOKS.every(([event, matcher, hook]) =>
+/** Whether `settings` has every Kimevo hook entry, as the current version writes it. */
+export function hasCurrentKimevoHooks(settings: Settings): boolean {
+  return KIMEVO_HOOKS.every(([event, matcher, hook]) =>
     (settings.hooks?.[event] ?? []).some(
       (group) => group.matcher === matcher && group.hooks.some((each) => each.command === hookCommand(hook))
     )
   )
 }
 
-export function hasAnyKimeHook(settings: Settings): boolean {
+export function hasAnyKimevoHook(settings: Settings): boolean {
   return Object.values(settings.hooks ?? {}).some((groups) =>
-    groups.some((group) => group.hooks.some((hook) => isKimeCommand(hook.command)))
+    groups.some((group) => group.hooks.some((hook) => isKimevoCommand(hook.command)))
   )
 }

@@ -1,78 +1,78 @@
-# Kime
+# Kimevo
 
 Coding agents re-learn your repo every session: they read code to work out conventions, why things
-are the way they are, and what the domain words mean, and they get some of it wrong. Kime keeps that
+are the way they are, and what the domain words mean, and they get some of it wrong. Kimevo keeps that
 knowledge on disk, short enough to sit in every agent's context, and checks it against the code so it
 cannot quietly go stale.
 
-- **Rules**: `.kime/RULES.md`, short bullets an agent must follow. Each cites the doc, code or tool
+- **Rules**: `.kimevo/RULES.md`, short bullets an agent must follow. Each cites the doc, code or tool
   config it comes from, and the check fails when that source disappears.
 - **Decision records**: why the system is the way it is, one file per decision, anchored to the code
   and tests it is about.
 - **Ontology**: the domain as people explain it: entities and their terms, lifecycles (states,
   transitions, who may trigger them), actors and external systems, anchored to the code.
 - **Code graph**: imports, exports, SQL tables, API operations (GraphQL, OpenAPI, Next.js routes) and
-  tests, extracted automatically, so `kime impact <file>` names the tests and records a change reaches.
+  tests, extracted automatically, so `kimevo impact <file>` names the tests and records a change reaches.
 - **Verify gate and hooks**: in Claude Code, a Stop hook runs the repo's checks on what the branch
   touches before Claude calls the work done, and asks it to review the records anchored to the code
   it changed.
-- **One set of instructions for every agent**: a canonical `.kime/AGENTS.md`, pointed to from
+- **One set of instructions for every agent**: a canonical `.kimevo/AGENTS.md`, pointed to from
   `CLAUDE.md` and `AGENTS.md`.
 
-Kime does not write your knowledge for you. `kime bootstrap` has your coding agent draft it from the
+Kimevo does not write your knowledge for you. `kimevo bootstrap` has your coding agent draft it from the
 repo's own docs and code, and nothing is used until you review and accept it.
 
 ## Install
 
 ```bash
-npm install -g kime
+npm install -g kimevo
 ```
 
-Node 20 or later, and git. Kime reads TypeScript and JavaScript code; other languages get the
+Node 20 or later, and git. Kimevo reads TypeScript and JavaScript code; other languages get the
 decision records, rules and ontology with a text fallback for anchors, but no code graph.
 
 ## Quick start
 
 ```bash
 cd your-repo
-kime init          # set the repo up (safe to re-run); --tracked to commit .kime/, --dry-run to preview
-kime doctor        # check it is wired up
-kime bootstrap     # gather the repo's docs, configs and code graph for an agent to condense
+kimevo init          # set the repo up (safe to re-run); --tracked to commit .kimevo/, --dry-run to preview
+kimevo doctor        # check it is wired up
+kimevo bootstrap     # gather the repo's docs, configs and code graph for an agent to condense
 ```
 
-Then ask your coding agent to follow `.kime/bootstrap/BRIEF.md` (in Claude Code, the
-`kime-bootstrap` skill). It drafts rules, decision records and an ontology, and runs
-`kime bootstrap check` until they pass. It lists any docs that disagree with the code in
-`.kime/bootstrap/CONFLICTS.md` for you to settle. Review the drafts, then:
+Then ask your coding agent to follow `.kimevo/bootstrap/BRIEF.md` (in Claude Code, the
+`kimevo-bootstrap` skill). It drafts rules, decision records and an ontology, and runs
+`kimevo bootstrap check` until they pass. It lists any docs that disagree with the code in
+`.kimevo/bootstrap/CONFLICTS.md` for you to settle. Review the drafts, then:
 
 ```bash
-kime rules accept
-kime decisions accept <number>    # or reject <number>
-kime ontology accept <id>         # or --all, or reject <id>
-kime verify                       # every check, including the new records
+kimevo rules accept
+kimevo decisions accept <number>    # or reject <number>
+kimevo ontology accept <id>         # or --all, or reject <id>
+kimevo verify                       # every check, including the new records
 ```
 
 ## Local or tracked
 
-`kime init` sets a repo up in one of two modes. Switch by setting `visibility` in
-`.kime/config.json` and re-running `kime init`.
+`kimevo init` sets a repo up in one of two modes. Switch by setting `visibility` in
+`.kimevo/config.json` and re-running `kimevo init`.
 
-| Mode            | `.kime/`                                              | Claude Code                                      | Other agents                                           |
+| Mode            | `.kimevo/`                                              | Claude Code                                      | Other agents                                           |
 | --------------- | ----------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------ |
 | local (default) | in the main checkout, ignored via `.git/info/exclude` | `CLAUDE.local.md`, `.claude/settings.local.json` | `AGENTS.md` if not tracked (else skipped, with a note) |
 | tracked         | committed with the code                               | `CLAUDE.md`, `.claude/settings.json`             | `AGENTS.md`                                            |
 
-Local mode keeps Kime private to your machine; tracked mode shares it with the team. In local mode
-every worktree of the repo uses the main checkout's `.kime/`.
+Local mode keeps Kimevo private to your machine; tracked mode shares it with the team. In local mode
+every worktree of the repo uses the main checkout's `.kimevo/`.
 
-`kime init` never prompts. Once they exist, it leaves `.kime/config.json`, your records, rules and
-ontology alone. It rewrites what Kime owns on every run: its marked sections in instruction files,
-its hook entries, and the format docs in `.kime/decisions/` and `.kime/ontology/`.
+`kimevo init` never prompts. Once they exist, it leaves `.kimevo/config.json`, your records, rules and
+ontology alone. It rewrites what Kimevo owns on every run: its marked sections in instruction files,
+its hook entries, and the format docs in `.kimevo/decisions/` and `.kimevo/ontology/`.
 
 ## What it puts in a repo
 
 ```
-.kime/
+.kimevo/
   config.json          settings, merged over the defaults (see templates/config.example.json)
   AGENTS.md            canonical agent instructions, with RULES.md and the term table inlined
   RULES.md             condensed rules, each citing its source
@@ -89,46 +89,46 @@ its hook entries, and the format docs in `.kime/decisions/` and `.kime/ontology/
 ## Commands
 
 ```
-kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
-kime doctor                                check the setup is present, wired and sane
-kime verify [--changed] [--with <suite>]   the checks a change must pass
-kime q <term> [--json] [--drafts]          what a domain term means: its code, lifecycle, decisions
-kime impact <file|path#symbol>… | --changed [--json]
+kimevo init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
+kimevo doctor                                check the setup is present, wired and sane
+kimevo verify [--changed] [--with <suite>]   the checks a change must pass
+kimevo q <term> [--json] [--drafts]          what a domain term means: its code, lifecycle, decisions
+kimevo impact <file|path#symbol>… | --changed [--json]
                                            tests, dependents, tables, operations and records a change reaches
-kime graph build                           rebuild the code graph cache
-kime bootstrap [--only rules,decisions,ontology] | check
-kime rules check [--draft] | accept
-kime decisions check [--changed] | touched < files | accept|reject <number>
-kime ontology check | accept|reject <id> | --all
-kime hook <stop|head-move|pr-guard>        Claude Code hooks (hook input on stdin)
-kime paths                                 where Kime finds this repo's knowledge
+kimevo graph build                           rebuild the code graph cache
+kimevo bootstrap [--only rules,decisions,ontology] | check
+kimevo rules check [--draft] | accept
+kimevo decisions check [--changed] | touched < files | accept|reject <number>
+kimevo ontology check | accept|reject <id> | --all
+kimevo hook <stop|head-move|pr-guard>        Claude Code hooks (hook input on stdin)
+kimevo paths                                 where Kimevo finds this repo's knowledge
 ```
 
-`kime verify` runs the repo's own checks (the `typecheck`, `lint` and `test` scripts of each
+`kimevo verify` runs the repo's own checks (the `typecheck`, `lint` and `test` scripts of each
 `package.json`, plus `verify.full` in config), the decision and ontology checks, and a PR size
 check. `--changed` limits the project checks to what the branch touches.
 
 ## Claude Code hooks
 
-`kime init` writes these into the repo's Claude Code settings. Each skips silently when `kime` is not
-on `PATH`, does nothing in a repo without `.kime/`, and lets the work go on if Kime itself fails.
+`kimevo init` writes these into the repo's Claude Code settings. Each skips silently when `kimevo` is not
+on `PATH`, does nothing in a repo without `.kimevo/`, and lets the work go on if Kimevo itself fails.
 
 | Event                          | Hook        | Does                                                                                                                              |
 | ------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Stop                           | `stop`      | runs `kime verify --changed` and blocks the stop on failure; then asks Claude to review the records anchored to the code it changed |
+| Stop                           | `stop`      | runs `kimevo verify --changed` and blocks the stop on failure; then asks Claude to review the records anchored to the code it changed |
 | SessionStart, UserPromptSubmit | `head-move` | after a pull, merge or checkout, lists the records to review                                                                      |
 | PreToolUse (Write, Edit)       | `pr-guard`  | stops edits that would push a branch past the size limit or into a second domain                                                  |
 
-`KIME_SKIP_VERIFY=1` and `KIME_SKIP_PR_SIZE=1` turn them off for a session. Hooks run in the
+`KIMEVO_SKIP_VERIFY=1` and `KIMEVO_SKIP_PR_SIZE=1` turn them off for a session. Hooks run in the
 environment Claude Code starts them in: if you installed Node through a version manager, make sure
-`kime` is on the `PATH` Claude Code sees.
+`kimevo` is on the `PATH` Claude Code sees.
 
-The same hooks and the `kime-bootstrap` skill also ship as a Claude Code plugin in `plugin/`, for
+The same hooks and the `kimevo-bootstrap` skill also ship as a Claude Code plugin in `plugin/`, for
 setups that prefer plugins over per-repo settings.
 
 ## Configuration
 
-`.kime/config.json` is merged over the defaults: objects key by key, arrays replaced whole. The main
+`.kimevo/config.json` is merged over the defaults: objects key by key, arrays replaced whole. The main
 settings:
 
 | Setting                     | Default                      | What it does                                                                          |
@@ -143,15 +143,15 @@ settings:
 | `ontology.variants`         | `[]`                         | variants (tenants, regions) that `only:` may name                                     |
 | `graph.sql` / `graph.tests` | detected / common test globs | where tables and tests come from                                                      |
 
-Environment: `KIME_DIR` points Kime at a specific `.kime/` folder.
+Environment: `KIMEVO_DIR` points Kimevo at a specific `.kimevo/` folder.
 
 ## Develop
 
 ```bash
-git clone https://github.com/AkshatJen/kime && cd kime
+git clone https://github.com/AkshatJen/kimevo && cd kimevo
 npm install
 npm run typecheck && npm test
-npm link            # puts your build of `kime` on PATH
+npm link            # puts your build of `kimevo` on PATH
 ```
 
 ## License

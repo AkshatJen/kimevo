@@ -3,17 +3,17 @@
  * workspace package, imports, exports, resolved API operations and the tables their SQL names),
  * tables and their columns, API operations, and which files are tests.
  *
- * It is a cache, per checkout, in the checkout's git dir (`kime-graph.json`): never committed, and
+ * It is a cache, per checkout, in the checkout's git dir (`kimevo-graph.json`): never committed, and
  * rebuilt by any query when the code has changed since it was built.
  *
- *   kime graph build   rebuild it now, and print what it holds
+ *   kimevo graph build   rebuild it now, and print what it holds
  */
 
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import type { Kime } from '../config'
+import type { Kimevo } from '../config'
 import { declaredSymbols } from '../decisions/anchors'
 import { git } from '../git'
 import { graphqlOperations, openapiOperations, type Operation } from './api'
@@ -24,10 +24,10 @@ import { CODE, createResolver, ddlStrings, type FileFacts, fileFacts } from './t
 
 /** Bump when the shape or the extraction changes, so old caches are rebuilt. */
 const STRUCTURE_VERSION = 3
-const CACHE_FILE = 'kime-graph.json'
+const CACHE_FILE = 'kimevo-graph.json'
 
 /** Folders whose files are vendored, built or generated: not part of the code's structure. */
-const SKIPPED = /(^|\/)(node_modules|dist|build|out|coverage|generated|\.next|\.turbo|cdk\.out|\.kime)\//
+const SKIPPED = /(^|\/)(node_modules|dist|build|out|coverage|generated|\.next|\.turbo|cdk\.out|\.kimevo)\//
 
 export type FileNode = FileFacts & { package?: string; isTest: boolean }
 
@@ -48,10 +48,10 @@ function repoFiles(root: string): string[] {
     .sort()
 }
 
-/** Changes whenever the code (or Kime's graph settings) could have changed. */
-export function fingerprint(kime: Kime): string {
-  const root = kime.repoRoot
-  const hash = createHash('sha1').update(`${STRUCTURE_VERSION}\n${JSON.stringify(kime.config.graph)}\n${JSON.stringify(kime.config.codeFiles)}\n`)
+/** Changes whenever the code (or Kimevo's graph settings) could have changed. */
+export function fingerprint(kimevo: Kimevo): string {
+  const root = kimevo.repoRoot
+  const hash = createHash('sha1').update(`${STRUCTURE_VERSION}\n${JSON.stringify(kimevo.config.graph)}\n${JSON.stringify(kimevo.config.codeFiles)}\n`)
   try {
     hash.update(git(root, ['rev-parse', 'HEAD']))
   } catch {
@@ -112,18 +112,18 @@ export function packageOf(packages: { name: string; dir: string }[], file: strin
   return packages.find((each) => each.dir === '' || file.startsWith(`${each.dir}/`))?.name
 }
 
-export function buildStructure(kime: Kime): Structure {
-  const root = kime.repoRoot
+export function buildStructure(kimevo: Kimevo): Structure {
+  const root = kimevo.repoRoot
   const files = repoFiles(root)
   const read = (file: string): string => readFileSync(path.join(root, file), 'utf8')
 
-  const isTest = matcher(kime.config.graph.tests)
+  const isTest = matcher(kimevo.config.graph.tests)
   const codeFiles = files.filter((each) => CODE.test(each) && !each.endsWith('.d.ts'))
   const sources = new Map(codeFiles.map((file) => [file, read(file)]))
 
   // Tables: SQL files first, then DDL kept in code strings (outside tests), each in path order.
   const tables = new Map<string, Table>()
-  for (const file of sqlFiles(files, kime.config.graph.sql)) {
+  for (const file of sqlFiles(files, kimevo.config.graph.sql)) {
     applySql(tables, read(file), file)
   }
   for (const file of codeFiles.filter((each) => !isTest(each))) {
@@ -176,7 +176,7 @@ export function buildStructure(kime: Kime): Structure {
   }
   return {
     version: STRUCTURE_VERSION,
-    fingerprint: fingerprint(kime),
+    fingerprint: fingerprint(kimevo),
     packages,
     files: nodes,
     tables: [...tables.values()].sort((a, b) => a.name.localeCompare(b.name)),
@@ -184,39 +184,39 @@ export function buildStructure(kime: Kime): Structure {
   }
 }
 
-function cachePath(kime: Kime): string {
-  return path.join(kime.stateDir, CACHE_FILE)
+function cachePath(kimevo: Kimevo): string {
+  return path.join(kimevo.stateDir, CACHE_FILE)
 }
 
 /** The structure, from the cache when the code has not changed since it was built, else rebuilt. */
-export function loadStructure(kime: Kime, options: { force?: boolean } = {}): Structure {
-  const file = cachePath(kime)
+export function loadStructure(kimevo: Kimevo, options: { force?: boolean } = {}): Structure {
+  const file = cachePath(kimevo)
   if (!options.force && existsSync(file)) {
     try {
       const cached = JSON.parse(readFileSync(file, 'utf8')) as Structure
-      if (cached.version === STRUCTURE_VERSION && cached.fingerprint === fingerprint(kime)) {
+      if (cached.version === STRUCTURE_VERSION && cached.fingerprint === fingerprint(kimevo)) {
         return cached
       }
     } catch {
       // A broken cache is rebuilt.
     }
   }
-  const structure = buildStructure(kime)
+  const structure = buildStructure(kimevo)
   writeFileSync(file, JSON.stringify(structure))
   return structure
 }
 
-/** `kime graph build`; returns the exit code. */
-export function graphCommand(kime: Kime, sub: string | undefined): number {
+/** `kimevo graph build`; returns the exit code. */
+export function graphCommand(kimevo: Kimevo, sub: string | undefined): number {
   if (sub !== 'build') {
-    console.error('kime graph: use "build"')
+    console.error('kimevo graph: use "build"')
     return 1
   }
   const started = Date.now()
-  const structure = loadStructure(kime, { force: true })
+  const structure = loadStructure(kimevo, { force: true })
   const files = Object.values(structure.files)
   const edges = files.reduce((sum, node) => sum + node.imports.length, 0)
-  console.log(`graph built in ${((Date.now() - started) / 1000).toFixed(1)}s (${cachePath(kime)}):`)
+  console.log(`graph built in ${((Date.now() - started) / 1000).toFixed(1)}s (${cachePath(kimevo)}):`)
   console.log(`  ${files.length} code files (${files.filter((node) => node.isTest).length} tests), ${edges} imports, ${structure.packages.length} packages`)
   console.log(`  ${structure.tables.length} tables, ${structure.operations.length} API operations`)
   console.log(`  ${files.filter((node) => node.resolvers.length > 0).length} files resolve API operations; ${files.filter((node) => node.tables.length > 0).length} files name tables in SQL`)

@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { bootstrapCommand, checkProblems, conflictProblems } from '../src/bootstrap/command'
 import { classify, type Sources } from '../src/bootstrap/gather'
-import { type Kime, load } from '../src/config'
+import { type Kimevo, load } from '../src/config'
 import { checkCommand } from '../src/decisions/check'
 import { checkDrafts, draftCommand, nextNumber } from '../src/decisions/drafts'
 import { checkRecords, parseRecord, type RepoReader } from '../src/decisions/records'
@@ -134,9 +134,9 @@ function write(root: string, file: string, text: string): void {
 const roots: string[] = []
 afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })))
 
-/** A repo with a guide, code and a test, set up by `kime init` in the given mode. */
-function setUp(visibility: 'local' | 'tracked' = 'local'): Kime {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-boot-')))
+/** A repo with a guide, code and a test, set up by `kimevo init` in the given mode. */
+function setUp(visibility: 'local' | 'tracked' = 'local'): Kimevo {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-boot-')))
   roots.push(root)
   git(root, 'init', '-q', '-b', 'main')
   git(root, 'config', 'user.email', 'test@example.com')
@@ -169,126 +169,126 @@ evidence:
 # A cancelled paid order is refunded
 `
 
-function draft(kime: Kime, name: string, text = DRAFT()): void {
-  write(kime.decisionsDir, `drafts/${name}`, text)
+function draft(kimevo: Kimevo, name: string, text = DRAFT()): void {
+  write(kimevo.decisionsDir, `drafts/${name}`, text)
 }
 
-describe('kime bootstrap', () => {
+describe('kimevo bootstrap', () => {
   it('indexes the sources and writes the brief, kept out of git', () => {
-    const kime = setUp('tracked')
-    expect(bootstrapCommand(kime, [])).toBe(0)
-    const sources = JSON.parse(readFileSync(path.join(kime.kimeDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
+    const kimevo = setUp('tracked')
+    expect(bootstrapCommand(kimevo, [])).toBe(0)
+    const sources = JSON.parse(readFileSync(path.join(kimevo.kimevoDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
     expect(sources.instructions.map((doc) => doc.path)).toEqual(['CODING-GUIDELINES.md'])
     expect(sources.docs.map((doc) => doc.path)).toEqual(['docs/design.md'])
     expect(sources.docs[0]?.headings).toEqual(['# Design', '## Orders'])
     expect(sources.enforced).toEqual([{ path: 'package.json', scripts: { test: 'jest' } }])
-    const brief = readFileSync(path.join(kime.kimeDir, 'bootstrap', 'BRIEF.md'), 'utf8')
+    const brief = readFileSync(path.join(kimevo.kimevoDir, 'bootstrap', 'BRIEF.md'), 'utf8')
     expect(brief).toContain('Number them from\n  0001 upward')
     expect(brief).not.toContain('private to this machine') // tracked mode
-    expect(git(kime.repoRoot, 'status', '--porcelain', '--untracked-files=all')).not.toContain('bootstrap/')
+    expect(git(kimevo.repoRoot, 'status', '--porcelain', '--untracked-files=all')).not.toContain('bootstrap/')
   })
 
   it('includes untracked instruction files only in local mode', () => {
-    const kime = setUp('local')
-    write(kime.repoRoot, '.claude/CLAUDE.md', '# Private rules\n')
-    bootstrapCommand(kime, [])
-    const sources = JSON.parse(readFileSync(path.join(kime.kimeDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
+    const kimevo = setUp('local')
+    write(kimevo.repoRoot, '.claude/CLAUDE.md', '# Private rules\n')
+    bootstrapCommand(kimevo, [])
+    const sources = JSON.parse(readFileSync(path.join(kimevo.kimevoDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
     expect(sources.instructions.map((doc) => doc.path)).toContain('.claude/CLAUDE.md')
   })
 })
 
 describe('draft decision records', () => {
-  it('are checked by bootstrap check but never by kime decisions check', () => {
-    const kime = setUp()
-    draft(kime, '0001-refund.md', DRAFT().replace('#cancelOrder', '#voidOrder'))
-    expect(checkCommand(kime, [])).toBe(0)
-    expect(checkDrafts(kime)).toEqual([
-      '.kime/decisions/drafts/0001-refund.md: anchor src/orders.ts#voidOrder: src/orders.ts does not declare "voidOrder"',
+  it('are checked by bootstrap check but never by kimevo decisions check', () => {
+    const kimevo = setUp()
+    draft(kimevo, '0001-refund.md', DRAFT().replace('#cancelOrder', '#voidOrder'))
+    expect(checkCommand(kimevo, [])).toBe(0)
+    expect(checkDrafts(kimevo)).toEqual([
+      '.kimevo/decisions/drafts/0001-refund.md: anchor src/orders.ts#voidOrder: src/orders.ts does not declare "voidOrder"',
     ])
   })
 
   it('must be proposed, numbered apart from existing records, and within the cap', () => {
-    const kime = setUp()
-    write(kime.decisionsDir, 'confirmed/0001-old.md', DRAFT('accepted'))
-    expect(nextNumber(kime)).toBe('0002')
-    draft(kime, '0001-clash.md', DRAFT('accepted'))
-    const problems = checkDrafts({ ...kime, config: { ...kime.config, bootstrap: { ...kime.config.bootstrap, maxDrafts: 0 } } })
+    const kimevo = setUp()
+    write(kimevo.decisionsDir, 'confirmed/0001-old.md', DRAFT('accepted'))
+    expect(nextNumber(kimevo)).toBe('0002')
+    draft(kimevo, '0001-clash.md', DRAFT('accepted'))
+    const problems = checkDrafts({ ...kimevo, config: { ...kimevo.config, bootstrap: { ...kimevo.config.bootstrap, maxDrafts: 0 } } })
     expect(problems).toEqual([
-      '.kime/decisions/drafts/0001-clash.md: a draft\'s status must be "proposed" until it is accepted',
-      '.kime/decisions/drafts/0001-clash.md: number 0001 is already used by a confirmed or pending record',
+      '.kimevo/decisions/drafts/0001-clash.md: a draft\'s status must be "proposed" until it is accepted',
+      '.kimevo/decisions/drafts/0001-clash.md: number 0001 is already used by a confirmed or pending record',
       '1 drafts, past the cap of 0 (bootstrap.maxDrafts); keep the most valuable',
     ])
   })
 
   it('accept moves a checked draft to confirmed as accepted; reject deletes it', () => {
-    const kime = setUp()
-    draft(kime, '0001-refund.md')
-    draft(kime, '0002-other.md', DRAFT().replace('# A cancelled', '# Another'))
-    expect(draftCommand(kime, 'accept', '1')).toBe(0)
-    const accepted = readFileSync(path.join(kime.decisionsDir, 'confirmed', '0001-refund.md'), 'utf8')
+    const kimevo = setUp()
+    draft(kimevo, '0001-refund.md')
+    draft(kimevo, '0002-other.md', DRAFT().replace('# A cancelled', '# Another'))
+    expect(draftCommand(kimevo, 'accept', '1')).toBe(0)
+    const accepted = readFileSync(path.join(kimevo.decisionsDir, 'confirmed', '0001-refund.md'), 'utf8')
     expect(accepted).toContain('status: accepted')
-    expect(existsSync(path.join(kime.decisionsDir, 'drafts', '0001-refund.md'))).toBe(false)
-    expect(checkCommand(kime, [])).toBe(0)
-    expect(draftCommand(kime, 'reject', '0002')).toBe(0)
-    expect(existsSync(path.join(kime.decisionsDir, 'drafts', '0002-other.md'))).toBe(false)
+    expect(existsSync(path.join(kimevo.decisionsDir, 'drafts', '0001-refund.md'))).toBe(false)
+    expect(checkCommand(kimevo, [])).toBe(0)
+    expect(draftCommand(kimevo, 'reject', '0002')).toBe(0)
+    expect(existsSync(path.join(kimevo.decisionsDir, 'drafts', '0002-other.md'))).toBe(false)
   })
 
   it('accept refuses a draft that does not check out', () => {
-    const kime = setUp()
-    draft(kime, '0001-refund.md', DRAFT().replace('#cancelOrder', '#voidOrder'))
-    expect(draftCommand(kime, 'accept', '1')).toBe(1)
-    expect(existsSync(path.join(kime.decisionsDir, 'drafts', '0001-refund.md'))).toBe(true)
+    const kimevo = setUp()
+    draft(kimevo, '0001-refund.md', DRAFT().replace('#cancelOrder', '#voidOrder'))
+    expect(draftCommand(kimevo, 'accept', '1')).toBe(1)
+    expect(existsSync(path.join(kimevo.decisionsDir, 'drafts', '0001-refund.md'))).toBe(true)
   })
 })
 
-describe('kime rules accept', () => {
+describe('kimevo rules accept', () => {
   const RULES = '# Rules\n\n## Naming\n\n- Files are kebab-case. (source: CODING-GUIDELINES.md#Naming)\n'
 
   it('makes the checked draft RULES.md and inlines it for every agent', () => {
-    const kime = setUp()
-    write(kime.kimeDir, 'RULES.draft.md', RULES)
-    expect(bootstrapCommand(kime, ['check'])).toBe(1) // decisions and ontology drafted nothing, and say nothing
-    write(kime.kimeDir, 'bootstrap/SKIPPED.md', '## decisions\n\nNo source gives a reason for any choice.\n\n## ontology\n')
-    expect(checkProblems(kime, ['decisions', 'ontology'])).toEqual([
-      'ontology: nothing drafted; draft it, or say why under "## ontology" in .kime/bootstrap/SKIPPED.md',
+    const kimevo = setUp()
+    write(kimevo.kimevoDir, 'RULES.draft.md', RULES)
+    expect(bootstrapCommand(kimevo, ['check'])).toBe(1) // decisions and ontology drafted nothing, and say nothing
+    write(kimevo.kimevoDir, 'bootstrap/SKIPPED.md', '## decisions\n\nNo source gives a reason for any choice.\n\n## ontology\n')
+    expect(checkProblems(kimevo, ['decisions', 'ontology'])).toEqual([
+      'ontology: nothing drafted; draft it, or say why under "## ontology" in .kimevo/bootstrap/SKIPPED.md',
     ])
-    write(kime.kimeDir, 'bootstrap/SKIPPED.md', '## decisions\n\nNo source gives a reason.\n\n## Ontology\n\nNo domain code yet.\n')
-    expect(bootstrapCommand(kime, ['check'])).toBe(0)
-    expect(rulesCommand(kime, 'accept', [])).toBe(0)
-    expect(existsSync(path.join(kime.kimeDir, 'RULES.draft.md'))).toBe(false)
-    const agents = readFileSync(path.join(kime.kimeDir, 'AGENTS.md'), 'utf8')
+    write(kimevo.kimevoDir, 'bootstrap/SKIPPED.md', '## decisions\n\nNo source gives a reason.\n\n## Ontology\n\nNo domain code yet.\n')
+    expect(bootstrapCommand(kimevo, ['check'])).toBe(0)
+    expect(rulesCommand(kimevo, 'accept', [])).toBe(0)
+    expect(existsSync(path.join(kimevo.kimevoDir, 'RULES.draft.md'))).toBe(false)
+    const agents = readFileSync(path.join(kimevo.kimevoDir, 'AGENTS.md'), 'utf8')
     expect(agents).toContain('## Rules')
     expect(agents).toContain('### Naming\n\n- Files are kebab-case. (source: CODING-GUIDELINES.md#Naming)')
-    expect(rulesCommand(kime, 'check', [])).toBe(0)
-    expect(diagnose(load(kime.repoRoot)!, '/usr/local/bin/kime').filter((each) => each.message.startsWith('instructions'))).toEqual([
-      { level: 'PASS', message: 'instructions: .kime/AGENTS.md current' },
+    expect(rulesCommand(kimevo, 'check', [])).toBe(0)
+    expect(diagnose(load(kimevo.repoRoot)!, '/usr/local/bin/kimevo').filter((each) => each.message.startsWith('instructions'))).toEqual([
+      { level: 'PASS', message: 'instructions: .kimevo/AGENTS.md current' },
     ])
   })
 
   it('refuses a draft whose rules do not cite resolvable sources', () => {
-    const kime = setUp()
-    write(kime.kimeDir, 'RULES.draft.md', '- Files are kebab-case.\n')
-    expect(rulesCommand(kime, 'accept', [])).toBe(1)
-    expect(existsSync(path.join(kime.kimeDir, 'RULES.md'))).toBe(false)
+    const kimevo = setUp()
+    write(kimevo.kimevoDir, 'RULES.draft.md', '- Files are kebab-case.\n')
+    expect(rulesCommand(kimevo, 'accept', [])).toBe(1)
+    expect(existsSync(path.join(kimevo.kimevoDir, 'RULES.md'))).toBe(false)
   })
 })
 
-describe('kime init re-run', () => {
+describe('kimevo init re-run', () => {
   it('keeps the agents the repo was set up for', () => {
-    const kime = setUp()
-    const root = kime.repoRoot
+    const kimevo = setUp()
+    const root = kimevo.repoRoot
     applyPlan(planInit(root, { agents: ['agents-md'] }))
     expect(planInit(root, {}).changes).toEqual([])
-    expect(existsSync(path.join(root, 'CLAUDE.local.md'))).toBe(false) // it held only Kime's pointer
+    expect(existsSync(path.join(root, 'CLAUDE.local.md'))).toBe(false) // it held only Kimevo's pointer
   })
 })
 
 describe('CONFLICTS.md', () => {
   it('needs both sides cited, each resolving; absent means none', () => {
-    const kime = setUp()
-    expect(conflictProblems(kime)).toEqual([])
+    const kimevo = setUp()
+    expect(conflictProblems(kimevo)).toEqual([])
     write(
-      kime.kimeDir,
+      kimevo.kimevoDir,
       'bootstrap/CONFLICTS.md',
       [
         '# Conflicts',
@@ -299,18 +299,18 @@ describe('CONFLICTS.md', () => {
         '',
       ].join('\n')
     )
-    expect(conflictProblems(kime)).toEqual([
-      '.kime/bootstrap/CONFLICTS.md:4: cite both sides, (doc: path#Heading) and (code: path#symbol)',
-      '.kime/bootstrap/CONFLICTS.md:5: doc docs/design.md#Refunds: docs/design.md has no heading or bold term "Refunds"',
-      '.kime/bootstrap/CONFLICTS.md:5: code src/orders.ts#voidOrder: src/orders.ts has no symbol "voidOrder"',
+    expect(conflictProblems(kimevo)).toEqual([
+      '.kimevo/bootstrap/CONFLICTS.md:4: cite both sides, (doc: path#Heading) and (code: path#symbol)',
+      '.kimevo/bootstrap/CONFLICTS.md:5: doc docs/design.md#Refunds: docs/design.md has no heading or bold term "Refunds"',
+      '.kimevo/bootstrap/CONFLICTS.md:5: code src/orders.ts#voidOrder: src/orders.ts has no symbol "voidOrder"',
     ])
   })
 
   it('is asked for in the brief, which also names the verify steps', () => {
-    const kime = setUp()
-    expect(bootstrapCommand(kime, [])).toBe(0)
-    const brief = readFileSync(path.join(kime.kimeDir, 'bootstrap/BRIEF.md'), 'utf8')
-    expect(brief).toContain('`.kime/bootstrap/CONFLICTS.md`')
+    const kimevo = setUp()
+    expect(bootstrapCommand(kimevo, [])).toBe(0)
+    const brief = readFileSync(path.join(kimevo.kimevoDir, 'bootstrap/BRIEF.md'), 'utf8')
+    expect(brief).toContain('`.kimevo/bootstrap/CONFLICTS.md`')
     expect(brief).toContain("repo's own checks:\ntest)")
     expect(brief).toContain('is a rule, not a decision')
   })

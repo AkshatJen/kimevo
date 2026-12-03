@@ -1,5 +1,5 @@
 /**
- * `.kime/RULES.md`: the repo's rules, condensed into short bullets an agent keeps in context. Every
+ * `.kimevo/RULES.md`: the repo's rules, condensed into short bullets an agent keeps in context. Every
  * rule cites where it comes from, so nothing in it is an agent's invention and a rule whose source
  * disappears fails the check:
  *
@@ -12,7 +12,7 @@
  * the text appears in that file as written (`package.json#"test": "vitest run"`). A bullet may carry
  * several citations.
  *
- * The agent drafts `.kime/RULES.draft.md`; `kime rules accept` checks it and makes it RULES.md.
+ * The agent drafts `.kimevo/RULES.draft.md`; `kimevo rules accept` checks it and makes it RULES.md.
  */
 
 import { hasSymbol } from '../decisions/anchors'

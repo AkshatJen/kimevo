@@ -1,5 +1,5 @@
 /**
- * Claude Code Stop hook: before Claude ends a turn that changed code, run `kime verify --changed`
+ * Claude Code Stop hook: before Claude ends a turn that changed code, run `kimevo verify --changed`
  * against the checkout Claude works in. If it fails, exit 2 so Claude sees the failures and keeps
  * working instead of calling the work done.
  *
@@ -10,19 +10,19 @@
  * - Once verify passes, if the change touches code a decision record or an ontology entry is anchored to, it blocks once
  *   more and lists those records, so Claude rereads each and confirms, updates or supersedes it.
  *   It asks again only when the anchored code changes again.
- * - KIME_SKIP_VERIFY=1 turns it off for a session.
+ * - KIMEVO_SKIP_VERIFY=1 turns it off for a session.
  */
 
 import { spawnSync } from 'node:child_process'
 
-import type { Kime } from '../config'
+import type { Kimevo } from '../config'
 import { touchedLines } from '../decisions/check'
 import { touchedOntologyLines } from '../ontology/command'
 import { branchBase, git } from '../git'
 import { fingerprint, isSkipped, parseJson, readState, readStdin, selfCommand, writeState } from './shared'
 
-const PASSED = 'kime-verify-passed'
-const REVIEWED = 'kime-decisions-reviewed'
+const PASSED = 'kimevo-verify-passed'
+const REVIEWED = 'kimevo-decisions-reviewed'
 
 export type HookResult = { code: number; stdout?: string; stderr?: string }
 
@@ -34,20 +34,20 @@ function allChanged(root: string, base: string): string[] {
 }
 
 /** Blocks once per state of the anchored code, listing the records it touches, so Claude reviews them. */
-function reviewDecisions(kime: Kime, base: string): HookResult {
-  const changed = allChanged(kime.repoRoot, base)
-  const touched = [...touchedLines(kime, changed), ...touchedOntologyLines(kime, changed)]
+function reviewDecisions(kimevo: Kimevo, base: string): HookResult {
+  const changed = allChanged(kimevo.repoRoot, base)
+  const touched = [...touchedLines(kimevo, changed), ...touchedOntologyLines(kimevo, changed)]
   if (touched.length === 0) {
     return { code: 0 }
   }
   const anchoredFiles = changed.filter(
-    (file) => touchedLines(kime, [file]).length > 0 || touchedOntologyLines(kime, [file]).length > 0
+    (file) => touchedLines(kimevo, [file]).length > 0 || touchedOntologyLines(kimevo, [file]).length > 0
   )
-  const state = fingerprint(kime.repoRoot, base, anchoredFiles, touched.join('\n'))
-  if (readState(kime.stateDir, REVIEWED) === state) {
+  const state = fingerprint(kimevo.repoRoot, base, anchoredFiles, touched.join('\n'))
+  if (readState(kimevo.stateDir, REVIEWED) === state) {
     return { code: 0 }
   }
-  writeState(kime.stateDir, REVIEWED, state)
+  writeState(kimevo.stateDir, REVIEWED, state)
   return {
     code: 2,
     stderr: [
@@ -63,11 +63,11 @@ function reviewDecisions(kime: Kime, base: string): HookResult {
   }
 }
 
-export function stopHook(kime: Kime, input: string): HookResult {
-  if (isSkipped('KIME_SKIP_VERIFY') || parseJson<{ stop_hook_active: boolean }>(input).stop_hook_active === true) {
+export function stopHook(kimevo: Kimevo, input: string): HookResult {
+  if (isSkipped('KIMEVO_SKIP_VERIFY') || parseJson<{ stop_hook_active: boolean }>(input).stop_hook_active === true) {
     return { code: 0 }
   }
-  const { repoRoot: root, config } = kime
+  const { repoRoot: root, config } = kimevo
   const base = branchBase(root, config.baseRefs)
   const code = new RegExp(config.codeFiles)
   const changedCode = allChanged(root, base).filter((file) => code.test(file))
@@ -76,8 +76,8 @@ export function stopHook(kime: Kime, input: string): HookResult {
   }
 
   const state = fingerprint(root, base, changedCode)
-  if (readState(kime.stateDir, PASSED) === state) {
-    return reviewDecisions(kime, base)
+  if (readState(kimevo.stateDir, PASSED) === state) {
+    return reviewDecisions(kimevo, base)
   }
 
   const [node = 'node', ...cli] = selfCommand()
@@ -87,15 +87,15 @@ export function stopHook(kime: Kime, input: string): HookResult {
     maxBuffer: 256 * 1024 * 1024,
   })
   if (result.status === 0) {
-    writeState(kime.stateDir, PASSED, state)
-    return reviewDecisions(kime, base)
+    writeState(kimevo.stateDir, PASSED, state)
+    return reviewDecisions(kimevo, base)
   }
   const log = `${result.stdout ?? ''}${result.stderr ?? ''}`
   const summaryAt = log.lastIndexOf('=== verify summary')
   return {
     code: 2,
     stderr: [
-      '`kime verify --changed` failed on this branch\'s changes. Fix the failures before ending the turn.',
+      '`kimevo verify --changed` failed on this branch\'s changes. Fix the failures before ending the turn.',
       'If a failure is not caused by your change, say so to the user instead of hiding it.',
       '',
       summaryAt === -1 ? '' : log.slice(summaryAt).trimEnd(),
@@ -106,6 +106,6 @@ export function stopHook(kime: Kime, input: string): HookResult {
   }
 }
 
-export function runStopHook(kime: Kime): HookResult {
-  return stopHook(kime, readStdin())
+export function runStopHook(kimevo: Kimevo): HookResult {
+  return stopHook(kimevo, readStdin())
 }

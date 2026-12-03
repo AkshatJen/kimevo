@@ -1,5 +1,5 @@
 {
-  "name": "kime",
+  "name": "kimevo",
   "version": "0.1.0",
   "description": "Keeps a repo's knowledge (rules, decisions, ontology) on disk and checked against the code, so coding agents read it instead of re-deriving it.",
   "keywords": [
@@ -14,17 +14,17 @@
     "cli"
   ],
   "author": "Akshat Jain (https://github.com/AkshatJen)",
-  "homepage": "https://github.com/AkshatJen/kime#readme",
+  "homepage": "https://github.com/AkshatJen/kimevo#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AkshatJen/kime.git"
+    "url": "git+https://github.com/AkshatJen/kimevo.git"
   },
   "bugs": {
-    "url": "https://github.com/AkshatJen/kime/issues"
+    "url": "https://github.com/AkshatJen/kimevo/issues"
   },
   "license": "MIT",
   "bin": {
-    "kime": "dist/cli.js"
+    "kimevo": "dist/cli.js"
   },
   "files": [
     "dist",

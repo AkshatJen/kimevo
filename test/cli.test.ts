@@ -9,11 +9,11 @@ import path from 'node:path'
 
 const CLI = path.resolve(__dirname, '..', 'dist', 'cli.js')
 
-function kime(cwd: string, args: string[], input = ''): { code: number; out: string; err: string } {
+function kimevo(cwd: string, args: string[], input = ''): { code: number; out: string; err: string } {
   const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: cwd }
-  delete env.KIME_DIR
-  delete env.KIME_SKIP_VERIFY
-  delete env.KIME_SKIP_PR_SIZE
+  delete env.KIMEVO_DIR
+  delete env.KIMEVO_SKIP_VERIFY
+  delete env.KIMEVO_SKIP_PR_SIZE
   const result = spawnSync(process.execPath, [CLI, ...args], { cwd, input, encoding: 'utf8', env })
   return { code: result.status ?? -1, out: result.stdout, err: result.stderr }
 }
@@ -40,18 +40,18 @@ evidence:
 # A cancelled paid order is refunded
 `
 
-/** A repo on main with code, a test, and a local (git-ignored) .kime with one record, then a branch. */
+/** A repo on main with code, a test, and a local (git-ignored) .kimevo with one record, then a branch. */
 function makeRepo(config: object = {}): string {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-')))
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-')))
   git(root, 'init', '-q', '-b', 'main')
   git(root, 'config', 'user.email', 'test@example.com')
   git(root, 'config', 'user.name', 'Test')
-  write(root, '.gitignore', '.kime/\n')
+  write(root, '.gitignore', '.kimevo/\n')
   write(root, 'src/orders.ts', 'export function cancelOrder() {}\n')
   write(root, 'test/orders.test.ts', "describe('cancelOrder', () => { it('refunds a paid order', () => {}) })\n")
   write(
     root,
-    '.kime/config.json',
+    '.kimevo/config.json',
     JSON.stringify({
       verify: {
         projects: {
@@ -62,7 +62,7 @@ function makeRepo(config: object = {}): string {
       ...config,
     })
   )
-  write(root, '.kime/decisions/confirmed/0001-cancelled-paid-order-is-refunded.md', RECORD)
+  write(root, '.kimevo/decisions/confirmed/0001-cancelled-paid-order-is-refunded.md', RECORD)
   git(root, 'add', '.')
   git(root, 'commit', '-q', '-m', 'init')
   git(root, 'checkout', '-q', '-b', 'feature')
@@ -82,42 +82,42 @@ function repo(config: object = {}): string {
   return root
 }
 
-describe('kime decisions check', () => {
+describe('kimevo decisions check', () => {
   it('passes while anchors and evidence resolve, and fails once a symbol is renamed', () => {
     const root = repo()
-    expect(kime(root, ['decisions', 'check'])).toMatchObject({ code: 0 })
+    expect(kimevo(root, ['decisions', 'check'])).toMatchObject({ code: 0 })
     write(root, 'src/orders.ts', 'export function voidOrder() {}\n')
-    const result = kime(root, ['decisions', 'check'])
+    const result = kimevo(root, ['decisions', 'check'])
     expect(result.code).toBe(1)
     expect(result.err).toContain('src/orders.ts does not declare "cancelOrder"')
   })
 
   it('lists the records anchored to files on stdin', () => {
     const root = repo()
-    expect(kime(root, ['decisions', 'touched'], 'src/orders.ts\n').out).toContain(
+    expect(kimevo(root, ['decisions', 'touched'], 'src/orders.ts\n').out).toContain(
       'A cancelled paid order is refunded'
     )
-    expect(kime(root, ['decisions', 'touched'], 'src/other.ts\n').out).toBe('')
+    expect(kimevo(root, ['decisions', 'touched'], 'src/other.ts\n').out).toBe('')
   })
 })
 
 describe('worktrees', () => {
-  it('use the main checkout’s git-ignored .kime', () => {
+  it('use the main checkout’s git-ignored .kimevo', () => {
     const root = repo()
     const worktree = `${root}-wt`
     roots.push(worktree)
     git(root, 'worktree', 'add', '-q', worktree, '-b', 'other')
-    const result = kime(worktree, ['paths'])
-    expect(result.out).toContain(`knowledge: ${path.join(root, '.kime')}`)
-    expect(kime(worktree, ['decisions', 'check']).code).toBe(0)
+    const result = kimevo(worktree, ['paths'])
+    expect(result.out).toContain(`knowledge: ${path.join(root, '.kimevo')}`)
+    expect(kimevo(worktree, ['decisions', 'check']).code).toBe(0)
   })
 })
 
-describe('kime verify --changed', () => {
+describe('kimevo verify --changed', () => {
   it('runs the configured steps for changed code and reports failures', () => {
     const root = repo()
     write(root, 'src/orders.ts', 'export function cancelOrder() { /* BROKEN */ }\n')
-    const result = kime(root, ['verify', '--changed'])
+    const result = kimevo(root, ['verify', '--changed'])
     expect(result.code).toBe(1)
     expect(result.out).toMatch(/FAIL {2}check/)
     expect(result.out).toMatch(/PASS {2}check decisions/)
@@ -126,7 +126,7 @@ describe('kime verify --changed', () => {
   it('fails past the size limit', () => {
     const root = repo()
     write(root, 'src/big.ts', 'export const x = 1\n'.repeat(50))
-    const result = kime(root, ['verify', '--changed'])
+    const result = kimevo(root, ['verify', '--changed'])
     expect(result.code).toBe(1)
     expect(result.out).toContain('past the 40-line PR limit')
   })
@@ -134,44 +134,44 @@ describe('kime verify --changed', () => {
 
 describe('hook stop', () => {
   it('does nothing when no code changed', () => {
-    expect(kime(repo(), ['hook', 'stop'], '{}').code).toBe(0)
+    expect(kimevo(repo(), ['hook', 'stop'], '{}').code).toBe(0)
   })
 
   it('blocks once on a failing verify, then lets a repeated stop through', () => {
     const root = repo()
     write(root, 'src/orders.ts', 'export function cancelOrder() { /* BROKEN */ }\n')
-    const blocked = kime(root, ['hook', 'stop'], '{}')
+    const blocked = kimevo(root, ['hook', 'stop'], '{}')
     expect(blocked.code).toBe(2)
-    expect(blocked.err).toContain('kime verify --changed` failed')
-    expect(kime(root, ['hook', 'stop'], '{"stop_hook_active": true}').code).toBe(0)
+    expect(blocked.err).toContain('kimevo verify --changed` failed')
+    expect(kimevo(root, ['hook', 'stop'], '{"stop_hook_active": true}').code).toBe(0)
   })
 
   it('after verify passes, asks once for a review of the records the change touches', () => {
     const root = repo()
     write(root, 'src/orders.ts', 'export function cancelOrder() { return 1 }\n')
-    const review = kime(root, ['hook', 'stop'], '{}')
+    const review = kimevo(root, ['hook', 'stop'], '{}')
     expect(review.code).toBe(2)
     expect(review.err).toContain('A cancelled paid order is refunded')
-    expect(kime(root, ['hook', 'stop'], '{}').code).toBe(0)
+    expect(kimevo(root, ['hook', 'stop'], '{}').code).toBe(0)
   })
 })
 
 describe('hook head-move', () => {
   it('lists records anchored to code that came in with a HEAD move', () => {
     const root = repo()
-    expect(kime(root, ['hook', 'head-move']).out).toBe('') // first sight: remembers HEAD
+    expect(kimevo(root, ['hook', 'head-move']).out).toBe('') // first sight: remembers HEAD
     write(root, 'src/orders.ts', 'export function cancelOrder() { return 2 }\n')
     git(root, 'commit', '-q', '-am', 'change')
-    const moved = kime(root, ['hook', 'head-move'])
+    const moved = kimevo(root, ['hook', 'head-move'])
     expect(moved.out).toContain('HEAD moved')
     expect(moved.out).toContain('A cancelled paid order is refunded')
-    expect(kime(root, ['hook', 'head-move']).out).toBe('')
+    expect(kimevo(root, ['hook', 'head-move']).out).toBe('')
   })
 })
 
 describe('hook pr-guard', () => {
-  function edit(root: string, file: string, content: string): ReturnType<typeof kime> {
-    return kime(root, ['hook', 'pr-guard'], JSON.stringify({ tool_name: 'Write', cwd: root, tool_input: { file_path: file, content } }))
+  function edit(root: string, file: string, content: string): ReturnType<typeof kimevo> {
+    return kimevo(root, ['hook', 'pr-guard'], JSON.stringify({ tool_name: 'Write', cwd: root, tool_input: { file_path: file, content } }))
   }
 
   it('denies an edit past the size limit and allows a small one', () => {
@@ -182,7 +182,7 @@ describe('hook pr-guard', () => {
   })
 
   it('ignores local tooling paths', () => {
-    expect(edit(repo(), '.kime/notes.md', 'x\n'.repeat(60)).out).toBe('')
+    expect(edit(repo(), '.kimevo/notes.md', 'x\n'.repeat(60)).out).toBe('')
   })
 
   it('denies a second domain', () => {
@@ -193,13 +193,13 @@ describe('hook pr-guard', () => {
   })
 })
 
-describe('repos without .kime', () => {
+describe('repos without .kimevo', () => {
   it('leave every hook inert', () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-bare-')))
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-bare-')))
     roots.push(root)
     git(root, 'init', '-q')
     write(root, 'a.ts', 'x')
-    expect(kime(root, ['hook', 'stop'], '{}')).toMatchObject({ code: 0, out: '', err: '' })
-    expect(kime(root, ['hook', 'head-move'])).toMatchObject({ code: 0, out: '' })
+    expect(kimevo(root, ['hook', 'stop'], '{}')).toMatchObject({ code: 0, out: '', err: '' })
+    expect(kimevo(root, ['hook', 'head-move'])).toMatchObject({ code: 0, out: '' })
   })
 })

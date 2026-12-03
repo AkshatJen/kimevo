@@ -1,18 +1,18 @@
 /**
- * Kime owns only a marked section of a shared file (an agent instructions file, git's exclude
+ * Kimevo owns only a marked section of a shared file (an agent instructions file, git's exclude
  * file), so re-running init refreshes that section and leaves everything around it alone.
  */
 
 export type Markers = { start: string; end: string }
 
 export const MARKDOWN: Markers = {
-  start: '<!-- kime:start (managed by `kime init`; edits inside are overwritten) -->',
-  end: '<!-- kime:end -->',
+  start: '<!-- kimevo:start (managed by `kimevo init`; edits inside are overwritten) -->',
+  end: '<!-- kimevo:end -->',
 }
 
 export const HASH: Markers = {
-  start: '# kime:start (managed by `kime init`)',
-  end: '# kime:end',
+  start: '# kimevo:start (managed by `kimevo init`)',
+  end: '# kimevo:end',
 }
 
 function bounds(text: string, markers: Markers): { from: number; to: number } | undefined {

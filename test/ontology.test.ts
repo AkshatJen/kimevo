@@ -49,7 +49,7 @@ function ontology(overrides: Record<string, unknown> = {}): Ontology {
     actors: [
       { id: 'patient', name: 'Patient', definition: 'Receives care.', aliases: [], avoid: ['client'], sources: [], anchors: [], only: [] },
       { id: 'support-agent', name: 'Support agent', definition: 'Helps patients.', aliases: [], avoid: ['operator'], sources: [], anchors: [], only: [] },
-      { id: 'system', name: 'System', definition: 'Kime itself.', aliases: [], avoid: [], sources: [], anchors: [], only: [] },
+      { id: 'system', name: 'System', definition: 'Kimevo itself.', aliases: [], avoid: [], sources: [], anchors: [], only: [] },
     ],
     integrations: [{ id: 'payments', name: 'Payments', definition: 'Takes fees.', aliases: [], avoid: [], sources: [], anchors: ['src/payments.ts#charge'], only: [] }],
     problems: [],
@@ -93,10 +93,10 @@ describe('checkOntology', () => {
   })
 })
 
-describe('kime q', () => {
+describe('kimevo q', () => {
   const ont = ontology()
   const record = parseRecord(
-    '.kime/decisions/confirmed/0001-a.md',
+    '.kimevo/decisions/confirmed/0001-a.md',
     '---\nstatus: accepted\ntype: decision\ndecided: 2026-01-01\nanchors:\n  - src/appointment.ts#MACHINE\n---\n\n# Appointments follow the machine\n'
   )
 
@@ -131,7 +131,7 @@ describe('kime q', () => {
         '    confirm: booked -> confirmed  by patient, system  [src/appointment.ts#confirm]',
         '    cancel: booked|confirmed -> cancelled  by support-agent  [src/appointment.ts#cancel]',
         'Decisions about the same code:',
-        '  .kime/decisions/confirmed/0001-a.md: Appointments follow the machine',
+        '  .kimevo/decisions/confirmed/0001-a.md: Appointments follow the machine',
       ].join('\n')
     )
   })
@@ -171,7 +171,7 @@ describe('ontology files in a repo', () => {
   afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })))
 
   function setUp(): string {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-onto-')))
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-onto-')))
     roots.push(root)
     git(root, 'init', '-q', '-b', 'main')
     for (const [file, text] of Object.entries(FILES)) {
@@ -180,34 +180,34 @@ describe('ontology files in a repo', () => {
     applyPlan(planInit(root, {}))
     write(
       root,
-      '.kime/ontology/entities/payment.yaml',
+      '.kimevo/ontology/entities/payment.yaml',
       'id: payment\nname: Payment\ndefinition: Money taken for a booking.\nanchors: [src/payments.ts#charge]\n'
     )
-    write(root, '.kime/ontology/actors.yaml', '- id: patient\n  name: Patient\n  definition: Receives care.\n')
+    write(root, '.kimevo/ontology/actors.yaml', '- id: patient\n  name: Patient\n  definition: Receives care.\n')
     return root
   }
 
   it('loads, checks, and reports bad YAML and a file name that does not match the id', () => {
     const root = setUp()
-    const kime = load(root)!
-    expect(ontologyProblems(kime)).toEqual([])
-    write(root, '.kime/ontology/entities/refund.yaml', 'id: refunds\nname: Refund\ndefinition: x\nanchors: [src/payments.ts]\n')
-    write(root, '.kime/ontology/integrations.yaml', 'id: [unclosed\n')
-    const problems = loadOntology(kime.kimeDir).problems
-    expect(problems[0]).toBe('.kime/ontology/entities/refund.yaml: id "refunds" must match the file name ("refund")')
-    expect(problems[1]).toMatch(/^\.kime\/ontology\/integrations\.yaml: not valid YAML/)
+    const kimevo = load(root)!
+    expect(ontologyProblems(kimevo)).toEqual([])
+    write(root, '.kimevo/ontology/entities/refund.yaml', 'id: refunds\nname: Refund\ndefinition: x\nanchors: [src/payments.ts]\n')
+    write(root, '.kimevo/ontology/integrations.yaml', 'id: [unclosed\n')
+    const problems = loadOntology(kimevo.kimevoDir).problems
+    expect(problems[0]).toBe('.kimevo/ontology/entities/refund.yaml: id "refunds" must match the file name ("refund")')
+    expect(problems[1]).toMatch(/^\.kimevo\/ontology\/integrations\.yaml: not valid YAML/)
   })
 
-  it('inlines the term table into .kime/AGENTS.md on init, and doctor notices when it goes stale', () => {
+  it('inlines the term table into .kimevo/AGENTS.md on init, and doctor notices when it goes stale', () => {
     const root = setUp()
     applyPlan(planInit(root, {}))
-    const agents = readFileSync(path.join(root, '.kime', 'AGENTS.md'), 'utf8')
+    const agents = readFileSync(path.join(root, '.kimevo', 'AGENTS.md'), 'utf8')
     expect(agents).toContain('## Domain terms')
     expect(agents).toContain('- **Payment**: Money taken for a booking.')
     const instructions = (): string | undefined =>
-      diagnose(load(root)!, '/usr/local/bin/kime').find((each) => each.message.startsWith('instructions'))?.level
+      diagnose(load(root)!, '/usr/local/bin/kimevo').find((each) => each.message.startsWith('instructions'))?.level
     expect(instructions()).toBe('PASS')
-    write(root, '.kime/ontology/actors.yaml', '- id: patient\n  name: Patient\n  definition: Gets care.\n')
+    write(root, '.kimevo/ontology/actors.yaml', '- id: patient\n  name: Patient\n  definition: Gets care.\n')
     expect(instructions()).toBe('WARN')
   })
 
@@ -216,7 +216,7 @@ describe('ontology files in a repo', () => {
     expect(touchedOntologyLines(load(root)!, ['src/payments.ts', 'src/other.ts'])).toEqual(['- src/payments.ts: entity Payment'])
     write(
       root,
-      '.kime/ontology/entities/order.yaml',
+      '.kimevo/ontology/entities/order.yaml',
       [
         'id: order',
         'name: Order',
@@ -357,7 +357,7 @@ describe('state aliases', () => {
     problems: [],
   })
 
-  it('names other spellings of a state, found by kime q and shown with it', () => {
+  it('names other spellings of a state, found by kimevo q and shown with it', () => {
     const ont = withStates([{ id: 'archived', aliases: ['Archived', 'ARCHIVED'] }, { id: 'active' }])
     expect(checkOntology(ont, code)).toEqual([])
     expect(find(ont, 'ARCHIVED').map((match) => match.via)).toEqual(['state'])

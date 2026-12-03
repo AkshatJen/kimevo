@@ -35,7 +35,7 @@ const REQUIRED_KEYS = ['status', 'type', 'decided', 'anchors']
 
 export type DecisionRecord = {
   id: string
-  /** Path as shown in messages, e.g. `.kime/decisions/confirmed/0001-x.md`. */
+  /** Path as shown in messages, e.g. `.kimevo/decisions/confirmed/0001-x.md`. */
   file: string
   title: string
   fields: Record<string, string | string[]>

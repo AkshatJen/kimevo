@@ -1,12 +1,12 @@
 /**
- *   kime q <term> [--json]   what a domain term means, and what Kime knows about it
- *   kime ontology check      check `.kime/ontology/` against the code
+ *   kimevo q <term> [--json]   what a domain term means, and what Kimevo knows about it
+ *   kimevo ontology check      check `.kimevo/ontology/` against the code
  */
 
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import type { Kime } from '../config'
+import type { Kimevo } from '../config'
 import { diskReader, readRecords } from '../decisions/check'
 import { parseAnchor } from '../decisions/records'
 import { lookupStructure, placement, renderStructureAnswer, suggestStructure } from '../graph/lookup'
@@ -16,16 +16,16 @@ import { checkOntology } from './check'
 import { type Described, emptyListFiles, type Entity, loadOntology, loadOntologyAt, ONTOLOGY_DIR, ONTOLOGY_DRAFTS, type Ontology, statesOf, transitionsOf } from './model'
 import { answer, find, glossary, renderText, suggest } from './query'
 
-export function ontologyOf(kime: Kime): Ontology {
-  return loadOntology(kime.kimeDir)
+export function ontologyOf(kimevo: Kimevo): Ontology {
+  return loadOntology(kimevo.kimevoDir)
 }
 
 /** Problems with the ontology, the glossary cap included. */
-export function ontologyProblems(kime: Kime, ontology: Ontology = ontologyOf(kime)): string[] {
-  const problems = checkOntology(ontology, diskReader(kime.repoRoot), kime.config.ontology.variants)
+export function ontologyProblems(kimevo: Kimevo, ontology: Ontology = ontologyOf(kimevo)): string[] {
+  const problems = checkOntology(ontology, diskReader(kimevo.repoRoot), kimevo.config.ontology.variants)
   // `stored_in` names tables, which the code graph knows once the repo has SQL to read them from.
   if (ontology.entities.some((entity) => entity.storedIn.length > 0)) {
-    const tables = new Set(loadStructure(kime).tables.map((table) => table.name))
+    const tables = new Set(loadStructure(kimevo).tables.map((table) => table.name))
     if (tables.size > 0) {
       for (const entity of ontology.entities) {
         for (const table of entity.storedIn.filter((each) => !tables.has(each.toLowerCase()))) {
@@ -35,35 +35,35 @@ export function ontologyProblems(kime: Kime, ontology: Ontology = ontologyOf(kim
     }
   }
   const lines = glossary(ontology).split('\n').length
-  if (lines > kime.config.ontology.maxGlossaryLines) {
+  if (lines > kimevo.config.ontology.maxGlossaryLines) {
     problems.push(
-      `the glossary inlined into .kime/AGENTS.md would be ${lines} lines, past the cap of ${kime.config.ontology.maxGlossaryLines} (ontology.maxGlossaryLines); shorten definitions`
+      `the glossary inlined into .kimevo/AGENTS.md would be ${lines} lines, past the cap of ${kimevo.config.ontology.maxGlossaryLines} (ontology.maxGlossaryLines); shorten definitions`
     )
   }
   return problems
 }
 
-/** Whether `.kime/AGENTS.md` carries the current rules and glossary. */
-export function instructionsCurrent(kime: Kime): boolean {
-  const file = path.join(kime.kimeDir, 'AGENTS.md')
+/** Whether `.kimevo/AGENTS.md` carries the current rules and glossary. */
+export function instructionsCurrent(kimevo: Kimevo): boolean {
+  const file = path.join(kimevo.kimevoDir, 'AGENTS.md')
   if (!existsSync(file)) {
     return true // not set up by init: nothing to keep current
   }
   const section = readSection(readFileSync(file, 'utf8'), MARKDOWN)
-  return section === undefined || section.includes(glossary(ontologyOf(kime)))
+  return section === undefined || section.includes(glossary(ontologyOf(kimevo)))
 }
 
-export function checkCommand(kime: Kime): number {
-  const ontology = ontologyOf(kime)
-  const problems = ontologyProblems(kime, ontology)
-  if (!instructionsCurrent(kime)) {
-    console.warn('warning: the glossary in .kime/AGENTS.md is out of date; run `kime init` to refresh it')
+export function checkCommand(kimevo: Kimevo): number {
+  const ontology = ontologyOf(kimevo)
+  const problems = ontologyProblems(kimevo, ontology)
+  if (!instructionsCurrent(kimevo)) {
+    console.warn('warning: the glossary in .kimevo/AGENTS.md is out of date; run `kimevo init` to refresh it')
   }
-  for (const name of emptyListFiles(path.join(kime.kimeDir, ONTOLOGY_DIR))) {
-    console.warn(`warning: .kime/${ONTOLOGY_DIR}/${name} is empty; delete it`)
+  for (const name of emptyListFiles(path.join(kimevo.kimevoDir, ONTOLOGY_DIR))) {
+    console.warn(`warning: .kimevo/${ONTOLOGY_DIR}/${name} is empty; delete it`)
   }
   if (problems.length > 0) {
-    console.error(`${problems.length} problem(s) in .kime/ontology:`)
+    console.error(`${problems.length} problem(s) in .kimevo/ontology:`)
     for (const problem of problems) {
       console.error(`- ${problem}`)
     }
@@ -75,9 +75,9 @@ export function checkCommand(kime: Kime): number {
 }
 
 /** The live ontology with the drafts added, and the drafted nodes, so answers can say which are drafts. */
-function withDrafts(kime: Kime): { ontology: Ontology; drafted: Set<Described> } {
-  const live = ontologyOf(kime)
-  const drafts = loadOntologyAt(path.join(kime.kimeDir, ONTOLOGY_DIR, ONTOLOGY_DRAFTS), kime.repoRoot)
+function withDrafts(kimevo: Kimevo): { ontology: Ontology; drafted: Set<Described> } {
+  const live = ontologyOf(kimevo)
+  const drafts = loadOntologyAt(path.join(kimevo.kimevoDir, ONTOLOGY_DIR, ONTOLOGY_DRAFTS), kimevo.repoRoot)
   return {
     ontology: {
       entities: [...live.entities, ...drafts.entities],
@@ -89,17 +89,17 @@ function withDrafts(kime: Kime): { ontology: Ontology; drafted: Set<Described> }
   }
 }
 
-/** `kime q <term> [--json] [--drafts]`: `--drafts` also searches unreviewed drafts, marked as such. */
-export function queryCommand(kime: Kime, args: string[]): number {
+/** `kimevo q <term> [--json] [--drafts]`: `--drafts` also searches unreviewed drafts, marked as such. */
+export function queryCommand(kimevo: Kimevo, args: string[]): number {
   const isJson = args.includes('--json')
   const withDraftsToo = args.includes('--drafts')
   const term = args.filter((arg) => arg !== '--json' && arg !== '--drafts').join(' ').trim()
   if (term === '') {
-    console.error('kime q: name a term, e.g. kime q appointment')
+    console.error('kimevo q: name a term, e.g. kimevo q appointment')
     return 1
   }
-  const { ontology, drafted } = withDraftsToo ? withDrafts(kime) : { ontology: ontologyOf(kime), drafted: new Set<Described>() }
-  const structure = loadStructure(kime)
+  const { ontology, drafted } = withDraftsToo ? withDrafts(kimevo) : { ontology: ontologyOf(kimevo), drafted: new Set<Described>() }
+  const structure = loadStructure(kimevo)
   const matches = find(ontology, term)
   if (matches.length === 0) {
     // Not a domain term: maybe a table or an API operation.
@@ -116,7 +116,7 @@ export function queryCommand(kime: Kime, args: string[]): number {
     }
     return 1
   }
-  const records = readRecords(kime)
+  const records = readRecords(kimevo)
   const answers = matches.map((match) => ({
     ...answer(match, ontology, term, records),
     ...placement(match.node, structure),
@@ -133,19 +133,19 @@ export function queryCommand(kime: Kime, args: string[]): number {
   return 0
 }
 
-/** `kime ontology <check>`; returns the exit code. */
-export function ontologyCommand(kime: Kime, sub: string | undefined): number {
+/** `kimevo ontology <check>`; returns the exit code. */
+export function ontologyCommand(kimevo: Kimevo, sub: string | undefined): number {
   if (sub === 'check') {
-    return checkCommand(kime)
+    return checkCommand(kimevo)
   }
-  console.error('kime ontology: use "check" (and `kime q <term>` to query)')
+  console.error('kimevo ontology: use "check" (and `kimevo q <term>` to query)')
   return 1
 }
 
 /** Nodes anchored to one of `files`, as `- <file>: <Kind> <name> (<where>)` lines for the hooks. */
-export function touchedOntologyLines(kime: Kime, files: string[]): string[] {
+export function touchedOntologyLines(kimevo: Kimevo, files: string[]): string[] {
   const changed = new Set(files)
-  const ontology = ontologyOf(kime)
+  const ontology = ontologyOf(kimevo)
   const lines: string[] = []
   const hit = (anchors: string[]): string[] => [...new Set(anchors.map((anchor) => parseAnchor(anchor).file))].filter((file) => changed.has(file))
   // One line per node: the changed files, and the states and transitions anchored there, by lifecycle.

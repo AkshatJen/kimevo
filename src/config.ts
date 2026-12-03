@@ -1,12 +1,12 @@
 /**
- * Where Kime keeps a repo's knowledge, and the repo's settings for it.
+ * Where Kimevo keeps a repo's knowledge, and the repo's settings for it.
  *
- * Knowledge lives in a `.kime/` folder at the repo root. It is either tracked (one per checkout) or
+ * Knowledge lives in a `.kimevo/` folder at the repo root. It is either tracked (one per checkout) or
  * local and git-ignored, in which case only the main checkout has it and every worktree uses that
- * one. So `.kime/` is looked for in the checkout first, then in the main checkout.
- * `KIME_DIR` overrides both.
+ * one. So `.kimevo/` is looked for in the checkout first, then in the main checkout.
+ * `KIMEVO_DIR` overrides both.
  *
- * Settings come from `.kime/config.json`, merged over DEFAULTS.
+ * Settings come from `.kimevo/config.json`, merged over DEFAULTS.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
@@ -33,10 +33,10 @@ export type SuiteConfig = {
 
 export type Visibility = 'local' | 'tracked'
 
-export type KimeConfig = {
+export type KimevoConfig = {
   /**
-   * local: `.kime/` is private and git-ignored (only the main checkout has it); agents must never
-   * mention it in commits or PRs. tracked: `.kime/` is committed and shared with the team.
+   * local: `.kimevo/` is private and git-ignored (only the main checkout has it); agents must never
+   * mention it in commits or PRs. tracked: `.kimevo/` is committed and shared with the team.
    */
   visibility: Visibility
   /** Refs a branch is diffed against (the first that resolves): "this branch's changes". */
@@ -59,7 +59,7 @@ export type KimeConfig = {
     suites: Record<string, SuiteConfig>
   }
   rules: {
-    /** Most lines `.kime/RULES.md` may have: the rules are condensed, not copied. */
+    /** Most lines `.kimevo/RULES.md` may have: the rules are condensed, not copied. */
     maxLines: number
   }
   bootstrap: {
@@ -69,7 +69,7 @@ export type KimeConfig = {
     maxEntities: number
   }
   ontology: {
-    /** Most lines the ontology's term table may take in `.kime/AGENTS.md`. */
+    /** Most lines the ontology's term table may take in `.kimevo/AGENTS.md`. */
     maxGlossaryLines: number
     /** Names an entry's `only:` may use (tenants, editions, deployments); empty means `only:` is not used. */
     variants: string[]
@@ -92,13 +92,13 @@ export type KimeConfig = {
   }
 }
 
-export const DEFAULTS: KimeConfig = {
+export const DEFAULTS: KimevoConfig = {
   visibility: 'local',
   baseRefs: ['origin/main', 'main'],
   mainRefs: ['main', 'origin/main'],
   codeFiles: '\\.(ts|tsx|js|jsx|mjs|cjs)$',
   packageManager: 'npm',
-  ignoredPaths: ['.claude/', '.kime/'],
+  ignoredPaths: ['.claude/', '.kimevo/'],
   verify: { full: [], projects: {}, suites: {} },
   rules: { maxLines: 150 },
   bootstrap: { maxDrafts: 15, maxEntities: 20 },
@@ -115,15 +115,15 @@ export const DEFAULTS: KimeConfig = {
   },
 }
 
-export type Kime = {
-  /** The checkout whose code is checked: the one Kime runs in. */
+export type Kimevo = {
+  /** The checkout whose code is checked: the one Kimevo runs in. */
   repoRoot: string
-  /** The `.kime/` folder in use (maybe the main checkout's). */
-  kimeDir: string
+  /** The `.kimevo/` folder in use (maybe the main checkout's). */
+  kimevoDir: string
   decisionsDir: string
   /** Where hooks keep their state: this checkout's git dir. */
   stateDir: string
-  config: KimeConfig
+  config: KimevoConfig
 }
 
 /** Merges `override` over `base`: objects key by key, anything else replaced whole. */
@@ -142,17 +142,17 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** The `.kime/` folder for the checkout at `root`, or undefined when the repo has none. */
-export function findKimeDir(root: string): string | undefined {
-  if (process.env.KIME_DIR) {
-    return path.resolve(process.env.KIME_DIR)
+/** The `.kimevo/` folder for the checkout at `root`, or undefined when the repo has none. */
+export function findKimevoDir(root: string): string | undefined {
+  if (process.env.KIMEVO_DIR) {
+    return path.resolve(process.env.KIMEVO_DIR)
   }
-  const candidates = [path.join(root, '.kime'), path.join(path.dirname(gitCommonDir(root)), '.kime')]
+  const candidates = [path.join(root, '.kimevo'), path.join(path.dirname(gitCommonDir(root)), '.kimevo')]
   return candidates.find((dir) => existsSync(path.join(dir, 'config.json')))
 }
 
-export function loadConfig(kimeDir: string): KimeConfig {
-  const file = path.join(kimeDir, 'config.json')
+export function loadConfig(kimevoDir: string): KimevoConfig {
+  const file = path.join(kimevoDir, 'config.json')
   if (!existsSync(file)) {
     return DEFAULTS
   }
@@ -163,33 +163,33 @@ export function loadConfig(kimeDir: string): KimeConfig {
   }
 }
 
-/** Kime for the checkout at `cwd`, or undefined when it is not a git repo or has no `.kime/`. */
-export function load(cwd: string = process.cwd()): Kime | undefined {
+/** Kimevo for the checkout at `cwd`, or undefined when it is not a git repo or has no `.kimevo/`. */
+export function load(cwd: string = process.cwd()): Kimevo | undefined {
   const root = repoRoot(cwd)
   if (root === undefined) {
     return undefined
   }
-  const kimeDir = findKimeDir(root)
-  if (kimeDir === undefined) {
+  const kimevoDir = findKimevoDir(root)
+  if (kimevoDir === undefined) {
     return undefined
   }
   return {
     repoRoot: root,
-    kimeDir,
-    decisionsDir: path.join(kimeDir, 'decisions'),
+    kimevoDir,
+    decisionsDir: path.join(kimevoDir, 'decisions'),
     stateDir: gitDir(root),
-    config: loadConfig(kimeDir),
+    config: loadConfig(kimevoDir),
   }
 }
 
 /** Like `load`, but explains and exits when there is nothing to load. */
-export function loadOrExit(cwd: string = process.cwd()): Kime {
-  const kime = load(cwd)
-  if (kime === undefined) {
+export function loadOrExit(cwd: string = process.cwd()): Kimevo {
+  const kimevo = load(cwd)
+  if (kimevo === undefined) {
     console.error(
-      'kime: no .kime/config.json in this checkout or its main checkout (set KIME_DIR to point at one).'
+      'kimevo: no .kimevo/config.json in this checkout or its main checkout (set KIMEVO_DIR to point at one).'
     )
     process.exit(1)
   }
-  return kime
+  return kimevo
 }

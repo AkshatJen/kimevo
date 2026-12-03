@@ -9,7 +9,7 @@
  *   with whatever domain the PR is about.
  */
 
-import type { KimeConfig } from './config'
+import type { KimevoConfig } from './config'
 
 export type SizeRules = {
   warn: number
@@ -18,8 +18,8 @@ export type SizeRules = {
   domains: [prefix: string, domain: string][]
 }
 
-/** `size.excluded`, plus `ignoredPaths` (`.kime/`, `.claude/`): knowledge and agent files are not code to review. */
-export function sizeRules(config: KimeConfig): SizeRules {
+/** `size.excluded`, plus `ignoredPaths` (`.kimevo/`, `.claude/`): knowledge and agent files are not code to review. */
+export function sizeRules(config: KimevoConfig): SizeRules {
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const ignored = config.ignoredPaths.map((prefix) => `^${escape(prefix)}`)
   return { ...config.size, excluded: new RegExp([config.size.excluded, ...ignored].filter((part) => part !== '').join('|')) }

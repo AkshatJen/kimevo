@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { type Kime, load } from '../src/config'
+import { type Kimevo, load } from '../src/config'
 import { graphqlOperations, openapiOperations } from '../src/graph/api'
 import { globToRegExp } from '../src/graph/glob'
 import { impactOf } from '../src/graph/impact'
@@ -101,8 +101,8 @@ const roots: string[] = []
 afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })))
 
 /** A workspace repo: an app importing a library by package name and by a tsconfig path alias. */
-function workspace(): Kime {
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-graph-')))
+function workspace(): Kimevo {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-graph-')))
   roots.push(root)
   git(root, 'init', '-q', '-b', 'main')
   git(root, 'config', 'user.email', 'test@example.com')
@@ -159,21 +159,21 @@ describe('the structural graph of a workspace', () => {
   })
 
   it('is cached in the checkout\'s git dir and rebuilt when the code changes', () => {
-    const kime = workspace()
-    const first = loadStructure(kime)
-    expect(existsSync(path.join(kime.stateDir, 'kime-graph.json'))).toBe(true)
-    expect(loadStructure(kime).fingerprint).toBe(first.fingerprint)
-    write(kime.repoRoot, 'packages/app/src/extra.ts', "import { helper } from './helper'\n")
-    const rebuilt = loadStructure(kime)
+    const kimevo = workspace()
+    const first = loadStructure(kimevo)
+    expect(existsSync(path.join(kimevo.stateDir, 'kimevo-graph.json'))).toBe(true)
+    expect(loadStructure(kimevo).fingerprint).toBe(first.fingerprint)
+    write(kimevo.repoRoot, 'packages/app/src/extra.ts', "import { helper } from './helper'\n")
+    const rebuilt = loadStructure(kimevo)
     expect(rebuilt.fingerprint).not.toBe(first.fingerprint)
     expect(rebuilt.files['packages/app/src/extra.ts']).toBeDefined()
   })
 })
 
-describe('kime impact', () => {
+describe('kimevo impact', () => {
   it('finds every test that reaches a file, direct dependents, and the transitive ones by package', () => {
-    const kime = workspace()
-    const impact = impactOf(kime, ['packages/lib/src/money.ts'])
+    const kimevo = workspace()
+    const impact = impactOf(kimevo, ['packages/lib/src/money.ts'])
     expect(impact.tests).toEqual(['packages/app/src/__test__/orders.test.ts', 'packages/lib/src/__test__/index.test.ts'])
     expect(impact.dependents).toEqual(['packages/lib/src/index.ts'])
     expect(impact.transitiveByPackage).toEqual({ '@x/app': 2, '@x/lib': 1 })
@@ -190,30 +190,30 @@ describe('kime impact', () => {
   })
 
   it('with #symbol, counts only importers of that symbol', () => {
-    const kime = workspace()
-    expect(impactOf(kime, ['packages/app/src/helper.ts#helper']).dependents).toEqual(['packages/app/src/orders.ts'])
-    expect(impactOf(kime, ['packages/app/src/helper.ts#other']).dependents).toEqual([])
+    const kimevo = workspace()
+    expect(impactOf(kimevo, ['packages/app/src/helper.ts#helper']).dependents).toEqual(['packages/app/src/orders.ts'])
+    expect(impactOf(kimevo, ['packages/app/src/helper.ts#other']).dependents).toEqual([])
   })
 
   it('tells verify which other projects have tests that reach the change', () => {
-    const kime = workspace()
-    expect(otherProjectTests(kime, ['packages/lib/src/money.ts'])).toBe(
-      'NOT RUN  1 test file(s) in other projects reach this change (packages/app); `kime impact --changed` lists them'
+    const kimevo = workspace()
+    expect(otherProjectTests(kimevo, ['packages/lib/src/money.ts'])).toBe(
+      'NOT RUN  1 test file(s) in other projects reach this change (packages/app); `kimevo impact --changed` lists them'
     )
-    expect(otherProjectTests(kime, ['packages/app/src/orders.ts'])).toBeUndefined()
+    expect(otherProjectTests(kimevo, ['packages/app/src/orders.ts'])).toBeUndefined()
   })
 })
 
-describe('kime q with the graph', () => {
+describe('kimevo q with the graph', () => {
   it('answers tables and operations, says where an entity lives, and checks stored_in', () => {
-    const kime = workspace()
+    const kimevo = workspace()
     write(
-      kime.kimeDir,
+      kimevo.kimevoDir,
       'ontology/entities/order.yaml',
       'id: order\nname: Order\ndefinition: A purchase.\nanchors: [packages/app/src/orders.ts#cancelOrder]\nstored_in: [orders, invoices]\n'
     )
-    const ontology = loadOntology(kime.kimeDir)
-    const structure = loadStructure(kime)
+    const ontology = loadOntology(kimevo.kimevoDir)
+    const structure = loadStructure(kimevo)
     expect(placement(ontology.entities[0]!, structure)).toEqual({
       livesIn: ['@x/app (packages/app/src)'],
       operations: ['cancelOrder', 'placeOrder'],
@@ -222,7 +222,7 @@ describe('kime q with the graph', () => {
       { kind: 'table', name: 'orders', columns: ['id', 'status'], source: 'schema.sql', usedBy: ['packages/app/src/orders.ts'], entities: ['order'] },
     ])
     expect(lookupStructure(structure, ontology, 'placeOrder')[0]).toMatchObject({ kind: 'operation', implementedIn: ['packages/app/src/orders.ts'], entities: ['order'] })
-    expect(ontologyProblems(kime)).toEqual(['entity order: stored_in invoices: no such table in the repo\'s SQL'])
+    expect(ontologyProblems(kimevo)).toEqual(['entity order: stored_in invoices: no such table in the repo\'s SQL'])
   })
 })
 
@@ -245,7 +245,7 @@ describe('DDL kept in code', () => {
   })
 
   it('gives a Next.js app with its schema in code its tables and routes', () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-next-')))
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kimevo-next-')))
     roots.push(root)
     git(root, 'init', '-q', '-b', 'main')
     write(root, 'package.json', JSON.stringify({ name: 'web', dependencies: { next: '14' } }))

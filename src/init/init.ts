@@ -1,36 +1,36 @@
 /**
- * `kime init`: sets a repo up for Kime. It detects what it can, takes the rest from flags, never
- * prompts, and is safe to re-run: it never touches `.kime/config.json` or decision records once they
- * exist, and refreshes only what Kime owns (its marked sections, its hook entries, missing files).
+ * `kimevo init`: sets a repo up for Kimevo. It detects what it can, takes the rest from flags, never
+ * prompts, and is safe to re-run: it never touches `.kimevo/config.json` or decision records once they
+ * exist, and refreshes only what Kimevo owns (its marked sections, its hook entries, missing files).
  *
- *   kime init [--local | --tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
+ *   kimevo init [--local | --tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]
  *
- * local (default): `.kime/` lives in the main checkout, git-ignored through `.git/info/exclude`;
+ * local (default): `.kimevo/` lives in the main checkout, git-ignored through `.git/info/exclude`;
  *   Claude reads it through `CLAUDE.local.md`, hooks go in `.claude/settings.local.json`.
- * tracked: `.kime/` is committed; pointers go in `CLAUDE.md` / `AGENTS.md`, hooks in `.claude/settings.json`.
+ * tracked: `.kimevo/` is committed; pointers go in `CLAUDE.md` / `AGENTS.md`, hooks in `.claude/settings.json`.
  */
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { DEFAULTS, type KimeConfig, merge, type Visibility } from '../config'
+import { DEFAULTS, type KimevoConfig, merge, type Visibility } from '../config'
 import { git, gitCommonDir, repoRoot } from '../git'
 import { detect, initialConfig } from './detect'
 import { AGENTS, type Agent, agentsMdPointer, canonicalInstructions, claudePointer, inlinedFrom } from './instructions'
 import { HASH, MARKDOWN, readSection, removeSection, upsertSection } from './sections'
-import { hasAnyKimeHook, type Settings, withKimeHooks, withoutKimeHooks } from './settings'
+import { hasAnyKimevoHook, type Settings, withKimevoHooks, withoutKimevoHooks } from './settings'
 
 export const TEMPLATES = path.resolve(__dirname, '..', '..', 'templates')
-/** Heads the format docs Kime owns. */
-export const MANAGED_DOC = '<!-- managed by `kime init`: rewritten on every run, so edits here are lost -->'
+/** Heads the format docs Kimevo owns. */
+export const MANAGED_DOC = '<!-- managed by `kimevo init`: rewritten on every run, so edits here are lost -->'
 
 export type InitOptions = { visibility?: Visibility; agents?: Agent[]; base?: string }
 
-/** `after: undefined` deletes the file: Kime's section was all it held. */
+/** `after: undefined` deletes the file: Kimevo's section was all it held. */
 export type Change = { file: string; before: string | undefined; after: string | undefined }
 
 export type InitPlan = {
-  /** The checkout `.kime/` goes in. */
+  /** The checkout `.kimevo/` goes in. */
   target: string
   visibility: Visibility
   changes: Change[]
@@ -50,7 +50,7 @@ function isTracked(root: string, file: string): boolean {
   }
 }
 
-/** Whether a rule other than Kime's own exclude section ignores `file`. */
+/** Whether a rule other than Kimevo's own exclude section ignores `file`. */
 function isIgnoredByOthers(root: string, file: string): boolean {
   let source: string
   try {
@@ -76,7 +76,7 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
     return { target: cwd, visibility: 'local', changes: [], notes: [], errors: ['not inside a git repository'] }
   }
   const mainCheckout = path.dirname(gitCommonDir(root))
-  const existing = [path.join(root, '.kime'), path.join(mainCheckout, '.kime')].find((dir) =>
+  const existing = [path.join(root, '.kimevo'), path.join(mainCheckout, '.kimevo')].find((dir) =>
     existsSync(path.join(dir, 'config.json'))
   )
   const existingText = existing === undefined ? undefined : read(path.join(existing, 'config.json'))
@@ -93,18 +93,18 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
   const visibility: Visibility = configured ?? options.visibility ?? 'local'
   if (configured !== undefined && options.visibility !== undefined && options.visibility !== configured) {
     errors.push(
-      `.kime/config.json says visibility "${configured}"; to switch, set "visibility": "${options.visibility}" there and re-run kime init`
+      `.kimevo/config.json says visibility "${configured}"; to switch, set "visibility": "${options.visibility}" there and re-run kimevo init`
     )
   }
   const target = visibility === 'local' ? mainCheckout : root
-  if (visibility === 'local' && isTracked(target, '.kime')) {
-    errors.push('.kime/ is tracked by git, so it cannot be local; use --tracked, or untrack it first')
+  if (visibility === 'local' && isTracked(target, '.kimevo')) {
+    errors.push('.kimevo/ is tracked by git, so it cannot be local; use --tracked, or untrack it first')
   }
-  if (visibility === 'tracked' && isIgnoredByOthers(target, '.kime/config.json')) {
-    errors.push('.kime/ is git-ignored by a rule outside Kime, so it cannot be tracked; remove that rule first')
+  if (visibility === 'tracked' && isIgnoredByOthers(target, '.kimevo/config.json')) {
+    errors.push('.kimevo/ is git-ignored by a rule outside Kimevo, so it cannot be tracked; remove that rule first')
   }
   if (target !== root) {
-    notes.push(`Local mode: .kime/ goes in the main checkout (${target}); worktrees inside it pick it up, others do not.`)
+    notes.push(`Local mode: .kimevo/ goes in the main checkout (${target}); worktrees inside it pick it up, others do not.`)
   }
 
   // On a re-run without --agents, keep the agents the repo was set up for (their pointers say).
@@ -142,10 +142,10 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
       errors.push(`${relative} is not valid JSON; fix it and re-run`)
       return
     }
-    if (!wanted && !hasAnyKimeHook(settings)) {
+    if (!wanted && !hasAnyKimevoHook(settings)) {
       return
     }
-    const after = wanted ? withKimeHooks(settings) : withoutKimeHooks(settings)
+    const after = wanted ? withKimevoHooks(settings) : withoutKimevoHooks(settings)
     if (!wanted && Object.keys(after).length === 0) {
       changes.push({ file, before, after: undefined })
       return
@@ -155,7 +155,7 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
 
   // Config: written once, then the user's.
   const detected = detect(target)
-  let config: KimeConfig
+  let config: KimevoConfig
   if (existingConfig === undefined) {
     const initial = initialConfig(detected, visibility)
     if (options.base !== undefined) {
@@ -163,38 +163,38 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
       initial.baseRefs = remote ? [options.base, branch] : [branch]
       initial.mainRefs = remote ? [branch, options.base] : [branch]
     }
-    put('.kime/config.json', `${JSON.stringify(initial, null, 2)}\n`)
+    put('.kimevo/config.json', `${JSON.stringify(initial, null, 2)}\n`)
     config = merge(DEFAULTS, initial)
     notes.push(
       detected.node
         ? `Node project (${detected.node.packageManager}${detected.node.workspaces ? ', workspaces' : ''}); verify runs package.json scripts${detected.node.scripts.length > 0 ? `: ${detected.node.scripts.join(', ')}` : ''}.`
-        : 'No package.json: fill in verify.full (and codeFiles for your language) in .kime/config.json.'
+        : 'No package.json: fill in verify.full (and codeFiles for your language) in .kimevo/config.json.'
     )
     notes.push(`Branch base: ${(initial.baseRefs as string[]).join(' or ')}.`)
   } else {
     config = merge(DEFAULTS, existingConfig)
     if (options.base !== undefined) {
-      notes.push('--base ignored: .kime/config.json exists; edit baseRefs and mainRefs there.')
+      notes.push('--base ignored: .kimevo/config.json exists; edit baseRefs and mainRefs there.')
     }
   }
 
-  // The format docs are Kime's: rewritten to the current version on every run. The records and the
+  // The format docs are Kimevo's: rewritten to the current version on every run. The records and the
   // ontology itself are never touched. TEMPLATE.md has no header: agents copy it into records.
   const template = (relative: string): string => readFileSync(path.join(TEMPLATES, relative), 'utf8')
-  put('.kime/decisions/README.md', `${MANAGED_DOC}\n\n${template('decisions/README.md')}`)
-  put('.kime/decisions/TEMPLATE.md', template('decisions/TEMPLATE.md'))
-  put('.kime/ontology/README.md', `${MANAGED_DOC}\n\n${template('ontology/README.md')}`)
-  if (!existsSync(path.join(target, '.kime', 'ontology', 'entities'))) {
-    put('.kime/ontology/entities/.gitkeep', '')
+  put('.kimevo/decisions/README.md', `${MANAGED_DOC}\n\n${template('decisions/README.md')}`)
+  put('.kimevo/decisions/TEMPLATE.md', template('decisions/TEMPLATE.md'))
+  put('.kimevo/ontology/README.md', `${MANAGED_DOC}\n\n${template('ontology/README.md')}`)
+  if (!existsSync(path.join(target, '.kimevo', 'ontology', 'entities'))) {
+    put('.kimevo/ontology/entities/.gitkeep', '')
   }
   for (const folder of ['confirmed', 'pending']) {
-    if (!existsSync(path.join(target, '.kime', 'decisions', folder))) {
-      put(`.kime/decisions/${folder}/.gitkeep`, '')
+    if (!existsSync(path.join(target, '.kimevo', 'decisions', folder))) {
+      put(`.kimevo/decisions/${folder}/.gitkeep`, '')
     }
   }
 
   // Canonical instructions, and each agent's pointer to them.
-  editSection('.kime/AGENTS.md', canonicalInstructions(config, agents, inlinedFrom(path.join(target, '.kime'))))
+  editSection('.kimevo/AGENTS.md', canonicalInstructions(config, agents, inlinedFrom(path.join(target, '.kimevo'))))
   const wantsClaude = agents.includes('claude')
   const claudeFile = visibility === 'local' ? 'CLAUDE.local.md' : 'CLAUDE.md'
   const otherClaudeFile = visibility === 'local' ? 'CLAUDE.md' : 'CLAUDE.local.md'
@@ -209,7 +209,7 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
   if (agents.includes('agents-md')) {
     if (visibility === 'local' && isTracked(target, 'AGENTS.md')) {
       notes.push(
-        'AGENTS.md is tracked, so local mode leaves it alone: agents other than Claude will not find .kime/ until you point them at .kime/AGENTS.md yourself.'
+        'AGENTS.md is tracked, so local mode leaves it alone: agents other than Claude will not find .kimevo/ until you point them at .kimevo/AGENTS.md yourself.'
       )
     } else {
       editSection('AGENTS.md', agentsMdPointer())
@@ -219,16 +219,16 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
     editSection('AGENTS.md', undefined)
   }
 
-  // Local mode: ignore Kime's files through the repo's own, untracked exclude file.
+  // Local mode: ignore Kimevo's files through the repo's own, untracked exclude file.
   const exclude = path.join(gitCommonDir(target), 'info', 'exclude')
   if (visibility === 'local') {
-    const entries = ['/.kime/', ...(wantsClaude ? ['/CLAUDE.local.md', '/.claude/settings.local.json'] : []), ...(agentsMdLocal ? ['/AGENTS.md'] : [])]
+    const entries = ['/.kimevo/', ...(wantsClaude ? ['/CLAUDE.local.md', '/.claude/settings.local.json'] : []), ...(agentsMdLocal ? ['/AGENTS.md'] : [])]
     editSection(exclude, entries.join('\n'), HASH)
-    editSection('.kime/.gitignore', undefined, HASH)
+    editSection('.kimevo/.gitignore', undefined, HASH)
   } else {
     editSection(exclude, undefined, HASH)
     // Bootstrap's scratch folder is never committed, for anyone who clones the repo.
-    editSection('.kime/.gitignore', 'bootstrap/', HASH)
+    editSection('.kimevo/.gitignore', 'bootstrap/', HASH)
   }
 
   return {
@@ -252,14 +252,14 @@ export function applyPlan(plan: InitPlan): void {
 }
 
 const INIT_FLAGS = ['--local', '--tracked', '--agents', '--base', '--dry-run']
-const INIT_USAGE = 'usage: kime init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]'
+const INIT_USAGE = 'usage: kimevo init [--local|--tracked] [--agents claude,agents-md] [--base <ref>] [--dry-run]'
 
 function flagValue(args: string[], flag: string): string | undefined {
   const index = args.indexOf(flag)
   return index === -1 ? undefined : args[index + 1]
 }
 
-/** `kime init`; returns the exit code. */
+/** `kimevo init`; returns the exit code. */
 export function initCommand(args: string[], cwd: string = process.cwd()): number {
   if (args.includes('--help') || args.includes('-h')) {
     console.log(INIT_USAGE)
@@ -267,18 +267,18 @@ export function initCommand(args: string[], cwd: string = process.cwd()): number
   }
   const strange = args.filter((arg, index) => arg.startsWith('-') ? !INIT_FLAGS.includes(arg) : !['--agents', '--base'].includes(args[index - 1] ?? ''))
   if (strange.length > 0) {
-    console.error(`kime init: unknown argument ${strange.join(' ')}\n\n${INIT_USAGE}`)
+    console.error(`kimevo init: unknown argument ${strange.join(' ')}\n\n${INIT_USAGE}`)
     return 1
   }
   if (args.includes('--local') && args.includes('--tracked')) {
-    console.error('kime init: pass --local or --tracked, not both')
+    console.error('kimevo init: pass --local or --tracked, not both')
     return 1
   }
   const agentsArg = flagValue(args, '--agents')
   const agents = agentsArg?.split(',').map((agent) => agent.trim()) as Agent[] | undefined
   const unknown = (agents ?? []).filter((agent) => !AGENTS.includes(agent))
   if (unknown.length > 0) {
-    console.error(`kime init: unknown agent ${unknown.join(', ')}; known: ${AGENTS.join(', ')}`)
+    console.error(`kimevo init: unknown agent ${unknown.join(', ')}; known: ${AGENTS.join(', ')}`)
     return 1
   }
   const plan = planInit(cwd, {
@@ -288,12 +288,12 @@ export function initCommand(args: string[], cwd: string = process.cwd()): number
   })
   if (plan.errors.length > 0) {
     for (const error of plan.errors) {
-      console.error(`kime init: ${error}`)
+      console.error(`kimevo init: ${error}`)
     }
     return 1
   }
   const isDryRun = args.includes('--dry-run')
-  console.log(`kime init (${plan.visibility}) in ${plan.target}${isDryRun ? ' (dry run: nothing written)' : ''}`)
+  console.log(`kimevo init (${plan.visibility}) in ${plan.target}${isDryRun ? ' (dry run: nothing written)' : ''}`)
   for (const change of plan.changes) {
     const verb = change.after === undefined ? 'delete' : change.before === undefined ? 'create' : 'update'
     console.log(`  ${verb}  ${path.relative(plan.target, change.file)}`)
@@ -306,7 +306,7 @@ export function initCommand(args: string[], cwd: string = process.cwd()): number
   }
   if (!isDryRun) {
     applyPlan(plan)
-    console.log('Next: kime doctor')
+    console.log('Next: kimevo doctor')
   }
   return 0
 }

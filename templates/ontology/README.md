@@ -2,11 +2,11 @@
 
 The repo's domain as a person would explain it: the things it deals with, what they are called, how
 they change state and who changes them, and the external systems involved. Each entry is
-anchored to the code, so `kime ontology check` (also run by `kime verify` and the hooks) fails when
+anchored to the code, so `kimevo ontology check` (also run by `kimevo verify` and the hooks) fails when
 the code moves away from it.
 
-Agents get a one-line term table in `.kime/AGENTS.md` and query details with `kime q <term>`.
-After editing these files, run `kime init` to refresh that table.
+Agents get a one-line term table in `.kimevo/AGENTS.md` and query details with `kimevo q <term>`.
+After editing these files, run `kimevo init` to refresh that table.
 
 ## Files
 
@@ -16,11 +16,11 @@ actors.yaml          who acts: a list
 integrations.yaml    external systems: a list
 ```
 
-`drafts/` mirrors this layout: entries `kime bootstrap` had an agent draft. Agents do not rely on
-them; `kime ontology accept <id>` (or `--all`) checks one against this ontology and the code and
+`drafts/` mirrors this layout: entries `kimevo bootstrap` had an agent draft. Agents do not rely on
+them; `kimevo ontology accept <id>` (or `--all`) checks one against this ontology and the code and
 moves it in, bringing the drafted actors and integrations an entity needs; `reject <id>` deletes it.
 A bare id means the entity, else the actor, else the integration; `actor:<id>` names one kind.
-`kime q <term> --drafts` also searches the drafts, marking what it finds there.
+`kimevo q <term> --drafts` also searches the drafts, marking what it finds there.
 
 ## An entity
 
