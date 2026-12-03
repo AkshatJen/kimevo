@@ -7,7 +7,7 @@
  *   last state that passed, so a turn that only answered a question costs nothing.
  * - Blocks at most once per stop: when Claude stops again after a block (`stop_hook_active`), the
  *   hook lets it, so a failure Claude cannot fix ends with Claude saying so, not in a loop.
- * - Once verify passes, if the change touches code a decision record is anchored to, it blocks once
+ * - Once verify passes, if the change touches code a decision record or an ontology entry is anchored to, it blocks once
  *   more and lists those records, so Claude rereads each and confirms, updates or supersedes it.
  *   It asks again only when the anchored code changes again.
  * - KIME_SKIP_VERIFY=1 turns it off for a session.
@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process'
 
 import type { Kime } from '../config'
 import { touchedLines } from '../decisions/check'
+import { touchedOntologyLines } from '../ontology/command'
 import { branchBase, git } from '../git'
 import { fingerprint, isSkipped, parseJson, readState, readStdin, selfCommand, writeState } from './shared'
 
@@ -35,11 +36,13 @@ function allChanged(root: string, base: string): string[] {
 /** Blocks once per state of the anchored code, listing the records it touches, so Claude reviews them. */
 function reviewDecisions(kime: Kime, base: string): HookResult {
   const changed = allChanged(kime.repoRoot, base)
-  const touched = touchedLines(kime, changed)
+  const touched = [...touchedLines(kime, changed), ...touchedOntologyLines(kime, changed)]
   if (touched.length === 0) {
     return { code: 0 }
   }
-  const anchoredFiles = changed.filter((file) => touchedLines(kime, [file]).length > 0)
+  const anchoredFiles = changed.filter(
+    (file) => touchedLines(kime, [file]).length > 0 || touchedOntologyLines(kime, [file]).length > 0
+  )
   const state = fingerprint(kime.repoRoot, base, anchoredFiles, touched.join('\n'))
   if (readState(kime.stateDir, REVIEWED) === state) {
     return { code: 0 }
@@ -48,7 +51,7 @@ function reviewDecisions(kime: Kime, base: string): HookResult {
   return {
     code: 2,
     stderr: [
-      'This branch changes code that these decision records are anchored to:',
+      'This branch changes code that these decision records and ontology entries are anchored to:',
       ...touched,
       '',
       'Before ending the turn, read each record and check it against the code as it is now:',

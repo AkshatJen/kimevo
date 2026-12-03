@@ -8,7 +8,7 @@
  * "This branch's changes" are the files that differ from where the branch left its base ref
  * (`baseRefs`), committed or not, plus new untracked files. A project is the nearest folder with a
  * `package.json`. Its steps come from `verify.projects[<folder>]` when set, else from its scripts.
- * The decision records are always checked, and the branch's size.
+ * The decision records and the ontology are always checked, and the branch's size.
  *
  * Every step runs even when an earlier one fails, so one run shows everything that is broken.
  */
@@ -20,6 +20,9 @@ import path from 'node:path'
 import type { Kime, KimeConfig, StepConfig } from './config'
 import { checkCommand } from './decisions/check'
 import { branchNumstat, changedFiles } from './git'
+import { impactOf } from './graph/impact'
+import { ontologyCommand } from './ontology/command'
+import { ONTOLOGY_DIR } from './ontology/model'
 import { changedLines, sizeRules, sizeVerdict } from './size'
 
 /** A command to spawn, or a check Kime runs itself (returning its exit code). */
@@ -151,6 +154,30 @@ export function suitesNotRun(config: KimeConfig, asked: string[], files: string[
     .map(([name]) => name)
 }
 
+/**
+ * `--changed` runs each changed project's related tests. Tests in other projects can reach the change
+ * through imports too (a shared library, say); this names those projects so they can be run.
+ */
+export function otherProjectTests(kime: Kime, files: string[]): string | undefined {
+  const code = new RegExp(kime.config.codeFiles)
+  const changedCode = files.filter((file) => code.test(file))
+  if (changedCode.length === 0) {
+    return undefined
+  }
+  try {
+    const hasPackageJson = (dir: string): boolean => existsSync(path.join(kime.repoRoot, dir, 'package.json'))
+    const tested = new Set(changedCode.map((file) => projectOf(file, hasPackageJson)))
+    const outside = impactOf(kime, changedCode).tests.filter((test) => !tested.has(projectOf(test, hasPackageJson)))
+    if (outside.length === 0) {
+      return undefined
+    }
+    const projects = [...new Set(outside.map((test) => projectOf(test, hasPackageJson) || '(root)'))].sort()
+    return `NOT RUN  ${outside.length} test file(s) in other projects reach this change (${projects.join(', ')}); \`kime impact --changed\` lists them`
+  } catch {
+    return undefined // the graph is a hint; verify does not fail on it
+  }
+}
+
 function argValues(args: string[], flag: string): string[] {
   return args.flatMap((arg, index) => (arg === flag && args[index + 1] !== undefined ? [args[index + 1] as string] : []))
 }
@@ -171,6 +198,9 @@ export function verifyCommand(kime: Kime, args: string[]): number {
     ...(isOnlyChanged ? changedSteps(root, files, config) : fullSteps(root, config)),
     // Decision records are cheap to check and any code change can break their anchors.
     { name: 'check decisions', run: () => checkCommand(kime, isOnlyChanged ? ['--changed'] : []) },
+    ...(existsSync(path.join(kime.kimeDir, ONTOLOGY_DIR))
+      ? [{ name: 'check ontology', run: () => ontologyCommand(kime, 'check') }]
+      : []),
     ...suites.flatMap((name) => stepsFromConfig(root, '', [], config.verify.suites[name]?.steps ?? [])),
   ]
 
@@ -195,6 +225,12 @@ export function verifyCommand(kime: Kime, args: string[]): number {
   }
   for (const name of suitesNotRun(config, suites, isOnlyChanged ? files : 'all')) {
     console.log(`NOT RUN  suite "${name}". If behaviour it covers changed, run: kime verify --with ${name}`)
+  }
+  if (isOnlyChanged) {
+    const hint = otherProjectTests(kime, files)
+    if (hint !== undefined) {
+      console.log(hint)
+    }
   }
   const rules = sizeRules(config)
   const size = sizeVerdict(changedLines(branchNumstat(root, config.baseRefs), rules), rules)

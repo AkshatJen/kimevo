@@ -3,17 +3,39 @@
  * in each agent's own instructions file.
  */
 
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+
 import type { KimeConfig } from '../config'
+import { loadOntology } from '../ontology/model'
+import { glossary } from '../ontology/query'
 import { embeddable } from '../rules/rules'
 
 export type Agent = 'claude' | 'agents-md'
 export const AGENTS: Agent[] = ['claude', 'agents-md']
 
+/** What is inlined into the instructions besides Kime's own text. */
+export type Inlined = {
+  /** The accepted `.kime/RULES.md`. */
+  rules?: string
+  /** The ontology's term table. */
+  glossary?: string
+}
+
+/** The rules and glossary of the `.kime/` folder at `kimeDir`, for the instructions. */
+export function inlinedFrom(kimeDir: string): Inlined {
+  const rulesFile = path.join(kimeDir, 'RULES.md')
+  return {
+    rules: existsSync(rulesFile) ? readFileSync(rulesFile, 'utf8') : undefined,
+    glossary: glossary(loadOntology(kimeDir)),
+  }
+}
+
 /**
- * The canonical instructions, for the managed section of `.kime/AGENTS.md`. `rules` is the text of
- * the accepted `.kime/RULES.md`, inlined so every agent has the rules in context.
+ * The canonical instructions, for the managed section of `.kime/AGENTS.md`. The accepted rules and
+ * the ontology's term table are inlined, so every agent has them in context.
  */
-export function canonicalInstructions(config: KimeConfig, agents: Agent[], rules?: string): string {
+export function canonicalInstructions(config: KimeConfig, agents: Agent[], inlined: Inlined = {}): string {
   const lines = [
     '# Kime: this repo\'s knowledge for coding agents',
     '',
@@ -21,6 +43,7 @@ export function canonicalInstructions(config: KimeConfig, agents: Agent[], rules
     '`kime` CLI. Read it instead of re-deriving it from the code.',
     '',
   ]
+  const { rules, glossary: terms } = inlined
   if (rules !== undefined && rules.trim() !== '') {
     lines.push(
       '## Rules',
@@ -31,12 +54,26 @@ export function canonicalInstructions(config: KimeConfig, agents: Agent[], rules
       ''
     )
   }
+  if (terms !== undefined && terms.trim() !== '') {
+    lines.push(
+      '## Domain terms',
+      '',
+      'From `.kime/ontology/`. Use these names in prose; `kime q <term>` gives a term\'s code, tables,',
+      'lifecycle (states, transitions, who may trigger them) and the decisions about it.',
+      '',
+      terms,
+      ''
+    )
+  }
   lines.push(
     '## Before changing code',
     '',
     '- `.kime/decisions/` holds decision records: why the code is the way it is. `confirmed/` holds',
-    '  on main; `pending/` is for work not merged yet. `drafts/` and `.kime/RULES.draft.md` are',
-    '  unreviewed drafts: do not rely on them.',
+    '  on main; `pending/` is for work not merged yet. `drafts/`, `.kime/RULES.draft.md` and',
+    '  `.kime/ontology/drafts/` are unreviewed drafts: do not rely on them.',
+    '- `kime impact <file | path#symbol>` shows what a change reaches: the tests to re-run, the API',
+    '  operations, tables, ontology entries and decision records involved; `kime impact --changed` does',
+    '  it for the whole branch.',
     '- List the records anchored to files you will change: `printf \'%s\\n\' <paths> | kime decisions touched`.',
     '  Read them and keep to them, or tell the user which record the change revisits and why.',
     '',

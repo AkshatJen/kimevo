@@ -96,6 +96,15 @@ export function hasHeading(markdown: string, fragment: string): boolean {
   })
 }
 
+/** Whether a Markdown text defines `term` in bold, as glossaries do (`**Pharmacy**:`), by its text or slug. */
+export function hasBoldTerm(markdown: string, term: string): boolean {
+  const wanted = term.toLowerCase()
+  return [...markdown.matchAll(/\*\*([^*\n]+)\*\*/g)].some((match) => {
+    const bold = (match[1] ?? '').trim()
+    return bold.toLowerCase() === wanted || slug(bold) === wanted
+  })
+}
+
 /** Why `ref` does not resolve in the repo, or undefined when it does. */
 export function citationProblem(ref: string, repo: RepoReader): string | undefined {
   const hash = ref.indexOf('#')
@@ -108,8 +117,9 @@ export function citationProblem(ref: string, repo: RepoReader): string | undefin
     return undefined
   }
   const text = repo.read(file)
-  const found = /\.mdx?$/i.test(file) ? hasHeading(text, fragment) : hasSymbol(file, text, fragment)
-  return found ? undefined : `${file} has no ${/\.mdx?$/i.test(file) ? 'heading' : 'symbol'} "${fragment}"`
+  const isMarkdown = /\.mdx?$/i.test(file)
+  const found = isMarkdown ? hasHeading(text, fragment) || hasBoldTerm(text, fragment) : hasSymbol(file, text, fragment)
+  return found ? undefined : `${file} has no ${isMarkdown ? 'heading or bold term' : 'symbol'} "${fragment}"`
 }
 
 /** Every problem with a rules file, as `<label>:<line>: <problem>`; empty when it holds. */

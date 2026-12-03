@@ -10,7 +10,7 @@ import path from 'node:path'
 
 import { findKimeDir, type Kime, load } from '../config'
 import { git, refExists, repoRoot } from '../git'
-import { type Agent, agentsMdPointer, canonicalInstructions, claudePointer } from './instructions'
+import { type Agent, agentsMdPointer, canonicalInstructions, claudePointer, inlinedFrom } from './instructions'
 import { MARKDOWN, readSection } from './sections'
 import { hasAnyKimeHook, hasCurrentKimeHooks, type Settings } from './settings'
 
@@ -114,8 +114,8 @@ function wiringFindings(kime: Kime): Finding[] {
   const canonical = readSection(read(path.join(kime.kimeDir, 'AGENTS.md')) ?? '', MARKDOWN)
   if (canonical === undefined) {
     findings.push(fail('instructions: .kime/AGENTS.md has no Kime section; re-run kime init'))
-  } else if (canonical !== canonicalInstructions(kime.config, agents, read(path.join(kime.kimeDir, 'RULES.md'))).trim()) {
-    findings.push(warn('instructions: .kime/AGENTS.md is out of date with the config or RULES.md; re-run kime init'))
+  } else if (canonical !== canonicalInstructions(kime.config, agents, inlinedFrom(kime.kimeDir)).trim()) {
+    findings.push(warn('instructions: .kime/AGENTS.md is out of date with the config, RULES.md or the ontology; re-run kime init'))
   } else {
     findings.push(pass('instructions: .kime/AGENTS.md current'))
   }

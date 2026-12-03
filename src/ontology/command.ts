@@ -1,0 +1,148 @@
+/**
+ *   kime q <term> [--json]   what a domain term means, and what Kime knows about it
+ *   kime ontology check      check `.kime/ontology/` against the code
+ */
+
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+
+import type { Kime } from '../config'
+import { diskReader, readRecords } from '../decisions/check'
+import { parseAnchor } from '../decisions/records'
+import { lookupStructure, placement, renderStructureAnswer, suggestStructure } from '../graph/lookup'
+import { loadStructure } from '../graph/structure'
+import { MARKDOWN, readSection } from '../init/sections'
+import { checkOntology } from './check'
+import { type Described, type Entity, loadOntology, type Ontology, statesOf, transitionsOf } from './model'
+import { answer, find, glossary, renderText, suggest } from './query'
+
+export function ontologyOf(kime: Kime): Ontology {
+  return loadOntology(kime.kimeDir)
+}
+
+/** Problems with the ontology, the glossary cap included. */
+export function ontologyProblems(kime: Kime, ontology: Ontology = ontologyOf(kime)): string[] {
+  const problems = checkOntology(ontology, diskReader(kime.repoRoot), kime.config.ontology.variants)
+  // `stored_in` names tables, which the code graph knows once the repo has SQL to read them from.
+  if (ontology.entities.some((entity) => entity.storedIn.length > 0)) {
+    const tables = new Set(loadStructure(kime).tables.map((table) => table.name))
+    if (tables.size > 0) {
+      for (const entity of ontology.entities) {
+        for (const table of entity.storedIn.filter((each) => !tables.has(each.toLowerCase()))) {
+          problems.push(`entity ${entity.id}: stored_in ${table}: no such table in the repo's SQL`)
+        }
+      }
+    }
+  }
+  const lines = glossary(ontology).split('\n').length
+  if (lines > kime.config.ontology.maxGlossaryLines) {
+    problems.push(
+      `the glossary inlined into .kime/AGENTS.md would be ${lines} lines, past the cap of ${kime.config.ontology.maxGlossaryLines} (ontology.maxGlossaryLines); shorten definitions`
+    )
+  }
+  return problems
+}
+
+/** Whether `.kime/AGENTS.md` carries the current rules and glossary. */
+export function instructionsCurrent(kime: Kime): boolean {
+  const file = path.join(kime.kimeDir, 'AGENTS.md')
+  if (!existsSync(file)) {
+    return true // not set up by init: nothing to keep current
+  }
+  const section = readSection(readFileSync(file, 'utf8'), MARKDOWN)
+  return section === undefined || section.includes(glossary(ontologyOf(kime)))
+}
+
+export function checkCommand(kime: Kime): number {
+  const ontology = ontologyOf(kime)
+  const problems = ontologyProblems(kime, ontology)
+  if (!instructionsCurrent(kime)) {
+    console.warn('warning: the glossary in .kime/AGENTS.md is out of date; run `kime init` to refresh it')
+  }
+  if (problems.length > 0) {
+    console.error(`${problems.length} problem(s) in .kime/ontology:`)
+    for (const problem of problems) {
+      console.error(`- ${problem}`)
+    }
+    return 1
+  }
+  const { entities, actors, integrations } = ontology
+  console.log(`ontology checked: ${entities.length} entities, ${actors.length} actors, ${integrations.length} integrations; references and anchors all resolve.`)
+  return 0
+}
+
+export function queryCommand(kime: Kime, args: string[]): number {
+  const isJson = args.includes('--json')
+  const term = args.filter((arg) => arg !== '--json').join(' ').trim()
+  if (term === '') {
+    console.error('kime q: name a term, e.g. kime q appointment')
+    return 1
+  }
+  const ontology = ontologyOf(kime)
+  const structure = loadStructure(kime)
+  const matches = find(ontology, term)
+  if (matches.length === 0) {
+    // Not a domain term: maybe a table or an API operation.
+    const found = lookupStructure(structure, ontology, term)
+    if (found.length > 0) {
+      console.log(isJson ? JSON.stringify({ term, matches: found }, null, 2) : found.map(renderStructureAnswer).join('\n\n'))
+      return 0
+    }
+    const suggestions = [...new Set([...suggest(ontology, term), ...suggestStructure(structure, term)])].sort()
+    if (isJson) {
+      console.log(JSON.stringify({ term, matches: [], suggestions }, null, 2))
+    } else {
+      console.log(`No entity, actor, integration, table or API operation matches "${term}".${suggestions.length > 0 ? ` Did you mean: ${suggestions.join(', ')}?` : ''}`)
+    }
+    return 1
+  }
+  const records = readRecords(kime)
+  const answers = matches.map((match) => ({ ...answer(match, ontology, term, records), ...placement(match.node, structure) }))
+  const text = (each: (typeof answers)[number]): string =>
+    [
+      renderText(each),
+      ...(each.livesIn.length > 0 ? [`Lives in: ${each.livesIn.join(', ')}`] : []),
+      ...(each.operations.length > 0 ? [`API operations in its code: ${each.operations.join(', ')}`] : []),
+    ].join('\n')
+  console.log(isJson ? JSON.stringify({ term, matches: answers }, null, 2) : answers.map(text).join('\n\n'))
+  return 0
+}
+
+/** `kime ontology <check>`; returns the exit code. */
+export function ontologyCommand(kime: Kime, sub: string | undefined): number {
+  if (sub === 'check') {
+    return checkCommand(kime)
+  }
+  console.error('kime ontology: use "check" (and `kime q <term>` to query)')
+  return 1
+}
+
+/** Nodes anchored to one of `files`, as `- <file>: <Kind> <name> (<where>)` lines for the hooks. */
+export function touchedOntologyLines(kime: Kime, files: string[]): string[] {
+  const changed = new Set(files)
+  const ontology = ontologyOf(kime)
+  const lines: string[] = []
+  const note = (kind: string, node: Described, anchors: string[], where = ''): void => {
+    for (const file of new Set(anchors.map((anchor) => parseAnchor(anchor).file))) {
+      if (changed.has(file)) {
+        lines.push(`- ${file}: ${kind} ${node.name}${where}`)
+      }
+    }
+  }
+  for (const entity of ontology.entities as Entity[]) {
+    note('entity', entity, entity.anchors)
+    for (const state of statesOf(entity)) {
+      note('entity', entity, state.anchors, ` (state ${state.id})`)
+    }
+    for (const transition of transitionsOf(entity)) {
+      note('entity', entity, transition.anchors, ` (transition ${transition.id})`)
+    }
+  }
+  for (const integration of ontology.integrations) {
+    note('integration', integration, integration.anchors)
+  }
+  for (const actor of ontology.actors) {
+    note('actor', actor, actor.anchors)
+  }
+  return [...new Set(lines)]
+}

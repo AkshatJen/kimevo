@@ -12,20 +12,33 @@ of re-deriving it from the code every session:
   agent's own file (Claude Code, and agents that read `AGENTS.md`).
 - **Condensed rules**: `.kime/RULES.md`, short bullets that each cite their source doc or the tool
   config enforcing them, inlined into `.kime/AGENTS.md` so every agent has them in context.
-- Planned: a graph ontology of the codebase and domain, queryable from the CLI and over MCP.
+- **Ontology**: the domain as people explain it (entities and their terms, lifecycles, actors,
+  integrations) in `.kime/ontology/*.yaml`, anchored to the code and checked like decisions. A term
+  table is inlined into `.kime/AGENTS.md`; `kime q <term>` gives the rest (code, tables, states and
+  transitions with who may trigger them, decisions about the same code). Format:
+  `templates/ontology/README.md`.
+- **Code graph**: extracted automatically from the code (files, imports resolved through tsconfig
+  paths and workspaces, exports, tables and columns from SQL, GraphQL/OpenAPI operations and the code
+  that implements them, tests), cached per checkout in its git dir and rebuilt when the code changes.
+  `kime impact <file | path#symbol>` (or `--changed`) lists the tests that reach a change, its
+  dependents, and the operations, tables, ontology entries and decisions involved; `kime q` also
+  answers table and operation names and says where an entity's code lives.
+- Planned: an MCP server.
 
 ## Bootstrap the rules and seed decisions
 
 ```
-kime bootstrap                 # index instruction files, docs, tool configs into .kime/bootstrap/
+kime bootstrap                 # index instruction files, docs, tool configs (and for the ontology,
+                               # the code graph) into .kime/bootstrap/; --only rules,decisions,ontology
                                # then an agent follows .kime/bootstrap/BRIEF.md (Claude: kime-bootstrap skill)
 kime bootstrap check           # the agent runs this until its drafts pass
 kime rules accept              # you: after reviewing .kime/RULES.draft.md
 kime decisions accept <n>      # you: per draft in .kime/decisions/drafts/ (or reject <n>)
+kime ontology accept <id>      # you: per entry in .kime/ontology/drafts/, or --all (or reject <id>)
 ```
 
-Nothing drafted is used until you accept it. Caps: `rules.maxLines` (150) and
-`bootstrap.maxDrafts` (15) in `.kime/config.json`. `.kime/bootstrap/` is never committed.
+Nothing drafted is used until you accept it. Caps: `rules.maxLines` (150), `bootstrap.maxDrafts`
+(15) and `bootstrap.maxEntities` (20) in `.kime/config.json`. `.kime/bootstrap/` is never committed.
 
 ## Set up a repo
 

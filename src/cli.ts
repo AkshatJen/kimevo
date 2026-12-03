@@ -8,8 +8,14 @@
  *   kime decisions check [--changed]           check decision records against the code
  *   kime decisions touched < files             records anchored to the files on stdin
  *   kime decisions accept|reject <number>      act on a draft record
- *   kime bootstrap [check]                     gather sources for an agent to condense; check its drafts
+ *   kime bootstrap [--only parts] | check      gather sources for an agent to condense; check its drafts
  *   kime rules check [--draft] | accept        check RULES.md (or the draft); accept the draft
+ *   kime q <term> [--json]                     what a domain term means, its code, lifecycle, decisions
+ *   kime ontology check | accept|reject <id>   check the curated ontology; act on a drafted entry
+  kime graph build                           rebuild the code's structural graph now
+  kime impact <file|path#symbol>… | --changed  what a change reaches: tests, ops, tables, entities
+ *   kime graph build                           rebuild the code's structural graph now
+ *   kime impact <file|path#symbol>… | --changed  what a change reaches: tests, ops, tables, entities
  *   kime hook <stop|head-move|pr-guard>        Claude Code hooks (read the hook input on stdin)
  *   kime paths                                 where Kime finds this repo's knowledge
  *   kime --version
@@ -28,6 +34,10 @@ import { readStdin } from './hooks/shared'
 import { type HookResult, stopHook } from './hooks/stop'
 import { doctorCommand } from './init/doctor'
 import { initCommand } from './init/init'
+import { impactCommand } from './graph/impact'
+import { graphCommand } from './graph/structure'
+import { ontologyCommand, queryCommand } from './ontology/command'
+import { draftsCommand } from './ontology/drafts'
 import { rulesCommand } from './rules/command'
 import { verifyCommand } from './verify'
 
@@ -45,8 +55,12 @@ const USAGE = `kime: keeps a repo's knowledge on disk and checked against the co
   kime decisions check [--changed]           check decision records against the code
   kime decisions touched < files             records anchored to the files on stdin
   kime decisions accept|reject <number>      act on a draft record (from bootstrap)
-  kime bootstrap [check]                     gather sources for an agent to condense; check its drafts
+  kime bootstrap [--only parts] | check      gather sources for an agent to condense; check its drafts
+                                             (parts: rules, decisions, ontology)
   kime rules check [--draft] | accept        check RULES.md (or the draft); accept the draft
+  kime q <term> [--json]                     what a domain term means, its code, lifecycle, decisions
+  kime ontology check                        check the curated ontology against the code
+  kime ontology accept|reject <id> | --all   act on a drafted ontology entry (from bootstrap)
   kime hook <stop|head-move|pr-guard>        Claude Code hooks (hook input on stdin)
   kime paths                                 where Kime finds this repo's knowledge
 
@@ -121,9 +135,20 @@ function main(args: string[]): number {
       console.error('kime decisions: use "check", "touched", "accept <number>" or "reject <number>"')
       return 1
     case 'bootstrap':
-      return bootstrapCommand(loadOrExit(), sub)
+      return bootstrapCommand(loadOrExit(), args.slice(1))
     case 'rules':
       return rulesCommand(loadOrExit(), sub, rest)
+    case 'q':
+      return queryCommand(loadOrExit(), args.slice(1))
+    case 'ontology':
+      if (sub === 'accept' || sub === 'reject') {
+        return draftsCommand(loadOrExit(), sub, rest[0])
+      }
+      return ontologyCommand(loadOrExit(), sub)
+    case 'graph':
+      return graphCommand(loadOrExit(), sub)
+    case 'impact':
+      return impactCommand(loadOrExit(), args.slice(1))
     case 'hook':
       return hook(sub)
     case 'paths': {

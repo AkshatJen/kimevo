@@ -16,7 +16,7 @@ import path from 'node:path'
 import { DEFAULTS, type KimeConfig, merge, type Visibility } from '../config'
 import { git, gitCommonDir, repoRoot } from '../git'
 import { detect, initialConfig } from './detect'
-import { AGENTS, type Agent, agentsMdPointer, canonicalInstructions, claudePointer } from './instructions'
+import { AGENTS, type Agent, agentsMdPointer, canonicalInstructions, claudePointer, inlinedFrom } from './instructions'
 import { HASH, MARKDOWN, readSection, removeSection, upsertSection } from './sections'
 import { hasAnyKimeHook, type Settings, withKimeHooks, withoutKimeHooks } from './settings'
 
@@ -177,6 +177,10 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
   // Decision records: templates once; the records are never touched.
   createIfMissing('.kime/decisions/README.md', readFileSync(path.join(TEMPLATES, 'decisions', 'README.md'), 'utf8'))
   createIfMissing('.kime/decisions/TEMPLATE.md', readFileSync(path.join(TEMPLATES, 'decisions', 'TEMPLATE.md'), 'utf8'))
+  createIfMissing('.kime/ontology/README.md', readFileSync(path.join(TEMPLATES, 'ontology', 'README.md'), 'utf8'))
+  if (!existsSync(path.join(target, '.kime', 'ontology', 'entities'))) {
+    put('.kime/ontology/entities/.gitkeep', '')
+  }
   for (const folder of ['confirmed', 'pending']) {
     if (!existsSync(path.join(target, '.kime', 'decisions', folder))) {
       put(`.kime/decisions/${folder}/.gitkeep`, '')
@@ -184,7 +188,7 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
   }
 
   // Canonical instructions, and each agent's pointer to them.
-  editSection('.kime/AGENTS.md', canonicalInstructions(config, agents, read(path.join(target, '.kime', 'RULES.md'))))
+  editSection('.kime/AGENTS.md', canonicalInstructions(config, agents, inlinedFrom(path.join(target, '.kime'))))
   const wantsClaude = agents.includes('claude')
   const claudeFile = visibility === 'local' ? 'CLAUDE.local.md' : 'CLAUDE.md'
   const otherClaudeFile = visibility === 'local' ? 'CLAUDE.md' : 'CLAUDE.local.md'

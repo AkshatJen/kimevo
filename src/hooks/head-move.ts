@@ -12,6 +12,7 @@
 
 import type { Kime } from '../config'
 import { runCheck, touchedLines } from '../decisions/check'
+import { ontologyProblems, touchedOntologyLines } from '../ontology/command'
 import { git, refExists } from '../git'
 import type { HookResult } from './stop'
 import { isSkipped, readState, writeState } from './shared'
@@ -36,19 +37,23 @@ export function headMoveHook(kime: Kime): HookResult {
 
   const touched =
     old !== undefined && refExists(root, old)
-      ? touchedLines(kime, git(root, ['diff', '--name-only', old, head]).split('\n').filter((file) => file !== ''))
+      ? (() => {
+          const files = git(root, ['diff', '--name-only', old, head]).split('\n').filter((file) => file !== '')
+          return [...touchedLines(kime, files), ...touchedOntologyLines(kime, files)]
+        })()
       : []
   const report = runCheck(kime, { changed: false })
   writeState(kime.stateDir, LAST_HEAD, head)
 
-  if (touched.length === 0 && report.ready.length === 0 && report.errors.length === 0) {
+  const ontologyErrors = ontologyProblems(kime)
+  if (touched.length === 0 && report.ready.length === 0 && report.errors.length === 0 && ontologyErrors.length === 0) {
     return { code: 0 }
   }
   const lines = [
     `Decision records: HEAD moved${old ? ` from ${old.slice(0, 9)}` : ''} to ${head.slice(0, 9)} (pull, merge, rebase or checkout).`,
   ]
   if (touched.length > 0) {
-    lines.push('Code that came in changes files these records are anchored to:', ...touched)
+    lines.push('Code that came in changes files these records and ontology entries are anchored to:', ...touched)
   }
   if (report.ready.length > 0) {
     lines.push(
@@ -59,6 +64,9 @@ export function headMoveHook(kime: Kime): HookResult {
   }
   if (report.errors.length > 0) {
     lines.push('`kime decisions check` now fails:', ...report.errors.map((error) => `- ${error}`))
+  }
+  if (ontologyErrors.length > 0) {
+    lines.push('`kime ontology check` now fails:', ...ontologyErrors.map((error) => `- ${error}`))
   }
   lines.push(
     '',

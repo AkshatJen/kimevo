@@ -53,7 +53,7 @@ describe('checkRules', () => {
       'R: 4 lines, past the 3-line cap (rules.maxLines); condense it',
       'R:1: cites nothing; add (source: path#heading) or (enforced: path)',
       'R:2: source NOPE.md: NOPE.md does not exist',
-      'R:3: source GUIDE.md#Styling: GUIDE.md has no heading "Styling"',
+      'R:3: source GUIDE.md#Styling: GUIDE.md has no heading or bold term "Styling"',
       'R:4: enforced src/orders.ts#voidOrder: src/orders.ts has no symbol "voidOrder"',
     ])
   })
@@ -84,7 +84,7 @@ describe('record sources', () => {
   it('checks sources written as paths and leaves free text alone', () => {
     expect(checkRecords([record('  - GUIDE.md#Naming\n  - PR #902 (title)\n  - GUIDE.md "Naming" section')], repo)).toEqual([])
     expect(checkRecords([record('  - GUIDE.md#Styling\n  - DOCS.md')], repo)).toEqual([
-      'decisions/confirmed/0001-a.md: source GUIDE.md#Styling: GUIDE.md has no heading "Styling"',
+      'decisions/confirmed/0001-a.md: source GUIDE.md#Styling: GUIDE.md has no heading or bold term "Styling"',
       'decisions/confirmed/0001-a.md: source DOCS.md: DOCS.md does not exist',
     ])
   })
@@ -175,7 +175,7 @@ function draft(kime: Kime, name: string, text = DRAFT()): void {
 describe('kime bootstrap', () => {
   it('indexes the sources and writes the brief, kept out of git', () => {
     const kime = setUp('tracked')
-    expect(bootstrapCommand(kime, undefined)).toBe(0)
+    expect(bootstrapCommand(kime, [])).toBe(0)
     const sources = JSON.parse(readFileSync(path.join(kime.kimeDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
     expect(sources.instructions.map((doc) => doc.path)).toEqual(['CODING-GUIDELINES.md'])
     expect(sources.docs.map((doc) => doc.path)).toEqual(['docs/design.md'])
@@ -190,7 +190,7 @@ describe('kime bootstrap', () => {
   it('includes untracked instruction files only in local mode', () => {
     const kime = setUp('local')
     write(kime.repoRoot, '.claude/CLAUDE.md', '# Private rules\n')
-    bootstrapCommand(kime, undefined)
+    bootstrapCommand(kime, [])
     const sources = JSON.parse(readFileSync(path.join(kime.kimeDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
     expect(sources.instructions.map((doc) => doc.path)).toContain('.claude/CLAUDE.md')
   })
@@ -211,7 +211,7 @@ describe('draft decision records', () => {
     write(kime.decisionsDir, 'confirmed/0001-old.md', DRAFT('accepted'))
     expect(nextNumber(kime)).toBe('0002')
     draft(kime, '0001-clash.md', DRAFT('accepted'))
-    const problems = checkDrafts({ ...kime, config: { ...kime.config, bootstrap: { maxDrafts: 0 } } })
+    const problems = checkDrafts({ ...kime, config: { ...kime.config, bootstrap: { ...kime.config.bootstrap, maxDrafts: 0 } } })
     expect(problems).toEqual([
       '.kime/decisions/drafts/0001-clash.md: a draft\'s status must be "proposed" until it is accepted',
       '.kime/decisions/drafts/0001-clash.md: number 0001 is already used by a confirmed or pending record',
@@ -246,7 +246,7 @@ describe('kime rules accept', () => {
   it('makes the checked draft RULES.md and inlines it for every agent', () => {
     const kime = setUp()
     write(kime.kimeDir, 'RULES.draft.md', RULES)
-    expect(bootstrapCommand(kime, 'check')).toBe(0)
+    expect(bootstrapCommand(kime, ['check'])).toBe(0)
     expect(rulesCommand(kime, 'accept', [])).toBe(0)
     expect(existsSync(path.join(kime.kimeDir, 'RULES.draft.md'))).toBe(false)
     const agents = readFileSync(path.join(kime.kimeDir, 'AGENTS.md'), 'utf8')

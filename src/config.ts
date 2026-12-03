@@ -65,6 +65,20 @@ export type KimeConfig = {
   bootstrap: {
     /** Most seed decision records one bootstrap may draft. */
     maxDrafts: number
+    /** Most entities one bootstrap may draft into the ontology. */
+    maxEntities: number
+  }
+  ontology: {
+    /** Most lines the ontology's term table may take in `.kime/AGENTS.md`. */
+    maxGlossaryLines: number
+    /** Names an entry's `only:` may use (tenants, editions, deployments); empty means `only:` is not used. */
+    variants: string[]
+  }
+  graph: {
+    /** Globs of the .sql files tables come from. Empty: a `schema.sql` if tracked, else every tracked .sql file. */
+    sql: string[]
+    /** Globs of test files. */
+    tests: string[]
   }
   size: {
     /** Changed lines above which verify warns. */
@@ -87,7 +101,12 @@ export const DEFAULTS: KimeConfig = {
   ignoredPaths: ['.claude/', '.kime/'],
   verify: { full: [], projects: {}, suites: {} },
   rules: { maxLines: 150 },
-  bootstrap: { maxDrafts: 15 },
+  bootstrap: { maxDrafts: 15, maxEntities: 20 },
+  ontology: { maxGlossaryLines: 80, variants: [] },
+  graph: {
+    sql: [],
+    tests: ['**/*.test.*', '**/*.spec.*', '**/__test__/**', '**/__tests__/**', 'tests/**', 'test/**'],
+  },
   size: {
     warn: 400,
     max: 600,
