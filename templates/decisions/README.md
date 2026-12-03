@@ -19,7 +19,11 @@ code of the checkout it runs in: a record whose anchor or evidence no longer res
 - Once the work reaches main, `kime decisions check` lists the pending records whose anchors and
   evidence all resolve on main, and the HEAD-move hook surfaces them. Confirm each still holds, then
   move it to `confirmed/` and set `status: accepted` if it was `proposed`. Numbers are shared across
-  both folders.
+  all folders.
+- `drafts/`: records an agent drafted from the docs during `kime bootstrap`, with `status: proposed`.
+  Unreviewed, so agents do not rely on them and `kime verify` does not check them;
+  `kime bootstrap check` does. `kime decisions accept <number>` moves one to `confirmed/` as
+  accepted; `kime decisions reject <number>` deletes it.
 
 ## When to write or change one
 

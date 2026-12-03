@@ -16,12 +16,15 @@
  * - Every anchor (`path#symbol`) names a file that exists and a symbol it declares (see anchors.ts).
  * - Every piece of evidence (`path > describe title > test title`) names a test file that exists
  *   and defines a test with each title.
+ * - Every source written as a path (`docs/x.md#Heading`) resolves like a rule citation; free-text
+ *   sources (`PR #902`, a ticket) are left alone.
  * - An accepted invariant has at least one piece of evidence: an invariant nothing tests is a hope.
  * - `supersedes` / `superseded_by` name records that exist and point back at each other.
  */
 
 import path from 'node:path'
 
+import { citationProblem } from '../rules/rules'
 import { hasSymbol, hasTestTitle } from './anchors'
 
 export const RECORD_FILE = /^(\d{4})-[a-z0-9-]+\.md$/
@@ -100,10 +103,10 @@ export function folderOf(record: DecisionRecord): string {
   return path.basename(path.dirname(record.file))
 }
 
-function frontMatterProblems(record: DecisionRecord): string[] {
+function frontMatterProblems(record: DecisionRecord, folders: readonly string[]): string[] {
   const problems: string[] = []
-  if (!(FOLDERS as readonly string[]).includes(folderOf(record))) {
-    problems.push(`must be in ${FOLDERS.map((folder) => `${folder}/`).join(' or ')}`)
+  if (!folders.includes(folderOf(record))) {
+    problems.push(`must be in ${folders.map((folder) => `${folder}/`).join(' or ')}`)
   }
   if (!RECORD_FILE.test(path.basename(record.file))) {
     problems.push('file name must be NNNN-kebab-case-title.md')
@@ -168,6 +171,18 @@ export function evidenceProblems(record: DecisionRecord, repo: RepoReader): stri
   return problems
 }
 
+/** A source written as a path, optionally with `#heading`: the whole entry, no spaces before the `#`. */
+const PATH_SOURCE = /^[^\s#]+\.[A-Za-z0-9]+(#.*)?$/
+
+export function sourceProblems(record: DecisionRecord, repo: RepoReader): string[] {
+  return listOf(record.fields.sources)
+    .filter((source) => PATH_SOURCE.test(source))
+    .flatMap((source) => {
+      const problem = citationProblem(source, repo)
+      return problem === undefined ? [] : [`source ${source}: ${problem}`]
+    })
+}
+
 /** Checks that each record `key` points at names a record whose opposite key points back. */
 function linkProblems(
   record: DecisionRecord,
@@ -211,16 +226,17 @@ function isCheckedHere(record: DecisionRecord, touched: ReadonlySet<string>): bo
 export function checkRecords(
   records: DecisionRecord[],
   repo: RepoReader,
-  touched: ReadonlySet<string> = new Set()
+  touched: ReadonlySet<string> = new Set(),
+  folders: readonly string[] = FOLDERS
 ): string[] {
   const byId = new Map(records.map((record) => [record.id, record]))
   const seenIds = new Set<string>()
   return records.flatMap((record) => {
     const problems = [
       ...(seenIds.has(record.id) ? [`number ${record.id} is used by another record`] : []),
-      ...frontMatterProblems(record),
+      ...frontMatterProblems(record, folders),
       ...(isCheckedHere(record, touched)
-        ? [...anchorProblems(record, repo), ...evidenceProblems(record, repo)]
+        ? [...anchorProblems(record, repo), ...evidenceProblems(record, repo), ...sourceProblems(record, repo)]
         : []),
       ...supersessionProblems(record, byId),
     ]

@@ -10,8 +10,22 @@ of re-deriving it from the code every session:
 - **PR guard**: keeps a branch to one small, single-domain PR.
 - **Agent-agnostic instructions**: one canonical `.kime/AGENTS.md`, with pointers from each
   agent's own file (Claude Code, and agents that read `AGENTS.md`).
-- Planned: condensed rules (`RULES.md`), `kime bootstrap`, and a graph ontology of the codebase and
-  domain, queryable from the CLI and over MCP.
+- **Condensed rules**: `.kime/RULES.md`, short bullets that each cite their source doc or the tool
+  config enforcing them, inlined into `.kime/AGENTS.md` so every agent has them in context.
+- Planned: a graph ontology of the codebase and domain, queryable from the CLI and over MCP.
+
+## Bootstrap the rules and seed decisions
+
+```
+kime bootstrap                 # index instruction files, docs, tool configs into .kime/bootstrap/
+                               # then an agent follows .kime/bootstrap/BRIEF.md (Claude: kime-bootstrap skill)
+kime bootstrap check           # the agent runs this until its drafts pass
+kime rules accept              # you: after reviewing .kime/RULES.draft.md
+kime decisions accept <n>      # you: per draft in .kime/decisions/drafts/ (or reject <n>)
+```
+
+Nothing drafted is used until you accept it. Caps: `rules.maxLines` (150) and
+`bootstrap.maxDrafts` (15) in `.kime/config.json`. `.kime/bootstrap/` is never committed.
 
 ## Set up a repo
 

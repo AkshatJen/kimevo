@@ -207,7 +207,7 @@ describe('kime doctor', () => {
     write(root, '.kime/config.json', JSON.stringify({ visibility: 'local', size: { warn: 10 }, verify: { full: [{ name: 'x', command: ['no-such-tool-kime'] }] } }))
     expect(problems(diagnose(load(root)!, undefined))).toEqual([
       'FAIL kime is not on PATH, so every hook skips silently: npm i -g kime (or npm link in the Kime repo)',
-      'WARN instructions: .kime/AGENTS.md is out of date with the config; re-run kime init',
+      'WARN instructions: .kime/AGENTS.md is out of date with the config or RULES.md; re-run kime init',
       'FAIL claude: no Kime hooks in .claude/settings.local.json; re-run kime init',
       'FAIL verify: not on PATH: no-such-tool-kime',
     ])

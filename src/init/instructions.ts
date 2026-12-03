@@ -4,22 +4,39 @@
  */
 
 import type { KimeConfig } from '../config'
+import { embeddable } from '../rules/rules'
 
 export type Agent = 'claude' | 'agents-md'
 export const AGENTS: Agent[] = ['claude', 'agents-md']
 
-/** The canonical instructions, for the managed section of `.kime/AGENTS.md`. */
-export function canonicalInstructions(config: KimeConfig, agents: Agent[]): string {
+/**
+ * The canonical instructions, for the managed section of `.kime/AGENTS.md`. `rules` is the text of
+ * the accepted `.kime/RULES.md`, inlined so every agent has the rules in context.
+ */
+export function canonicalInstructions(config: KimeConfig, agents: Agent[], rules?: string): string {
   const lines = [
     '# Kime: this repo\'s knowledge for coding agents',
     '',
     'This repo keeps what agents need to know on disk in `.kime/`, checked against the code by the',
     '`kime` CLI. Read it instead of re-deriving it from the code.',
     '',
+  ]
+  if (rules !== undefined && rules.trim() !== '') {
+    lines.push(
+      '## Rules',
+      '',
+      'Condensed from the repo\'s own docs and tool configs (`.kime/RULES.md`); each rule cites its source.',
+      '',
+      embeddable(rules),
+      ''
+    )
+  }
+  lines.push(
     '## Before changing code',
     '',
     '- `.kime/decisions/` holds decision records: why the code is the way it is. `confirmed/` holds',
-    '  on main; `pending/` is for work not merged yet.',
+    '  on main; `pending/` is for work not merged yet. `drafts/` and `.kime/RULES.draft.md` are',
+    '  unreviewed drafts: do not rely on them.',
     '- List the records anchored to files you will change: `printf \'%s\\n\' <paths> | kime decisions touched`.',
     '  Read them and keep to them, or tell the user which record the change revisits and why.',
     '',
@@ -41,8 +58,8 @@ export function canonicalInstructions(config: KimeConfig, agents: Agent[]): stri
     '## Size of a change',
     '',
     `- Keep a PR to about ${config.size.warn} changed lines; propose a stack of PRs for larger work, each passing alone.`,
-    '',
-  ]
+    ''
+  )
   if (config.visibility === 'local') {
     lines.push(
       '## Privacy',
@@ -73,7 +90,6 @@ export function canonicalInstructions(config: KimeConfig, agents: Agent[]): stri
 export function claudePointer(): string {
   return '@.kime/AGENTS.md'
 }
-
 /** The pointer section in AGENTS.md, for agents without imports. */
 export function agentsMdPointer(): string {
   return 'Read `.kime/AGENTS.md` before starting work: it says where this repo\'s knowledge is and which checks to run.'

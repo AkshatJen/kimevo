@@ -58,6 +58,14 @@ export type KimeConfig = {
     projects: Record<string, StepConfig[]>
     suites: Record<string, SuiteConfig>
   }
+  rules: {
+    /** Most lines `.kime/RULES.md` may have: the rules are condensed, not copied. */
+    maxLines: number
+  }
+  bootstrap: {
+    /** Most seed decision records one bootstrap may draft. */
+    maxDrafts: number
+  }
   size: {
     /** Changed lines above which verify warns. */
     warn: number
@@ -78,6 +86,8 @@ export const DEFAULTS: KimeConfig = {
   packageManager: 'npm',
   ignoredPaths: ['.claude/', '.kime/'],
   verify: { full: [], projects: {}, suites: {} },
+  rules: { maxLines: 150 },
+  bootstrap: { maxDrafts: 15 },
   size: {
     warn: 400,
     max: 600,

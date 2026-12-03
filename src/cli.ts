@@ -7,6 +7,9 @@
  *   kime verify [--changed] [--with <suite>]   run the checks a change must pass
  *   kime decisions check [--changed]           check decision records against the code
  *   kime decisions touched < files             records anchored to the files on stdin
+ *   kime decisions accept|reject <number>      act on a draft record
+ *   kime bootstrap [check]                     gather sources for an agent to condense; check its drafts
+ *   kime rules check [--draft] | accept        check RULES.md (or the draft); accept the draft
  *   kime hook <stop|head-move|pr-guard>        Claude Code hooks (read the hook input on stdin)
  *   kime paths                                 where Kime finds this repo's knowledge
  *   kime --version
@@ -15,14 +18,17 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
+import { bootstrapCommand } from './bootstrap/command'
 import { load, loadOrExit } from './config'
 import { checkCommand, touchedLines } from './decisions/check'
+import { draftCommand } from './decisions/drafts'
 import { headMoveHook } from './hooks/head-move'
 import { prGuardHook } from './hooks/pr-guard'
 import { readStdin } from './hooks/shared'
 import { type HookResult, stopHook } from './hooks/stop'
 import { doctorCommand } from './init/doctor'
 import { initCommand } from './init/init'
+import { rulesCommand } from './rules/command'
 import { verifyCommand } from './verify'
 
 function version(): string {
@@ -38,6 +44,9 @@ const USAGE = `kime: keeps a repo's knowledge on disk and checked against the co
   kime verify [--changed] [--with <suite>]   run the checks a change must pass
   kime decisions check [--changed]           check decision records against the code
   kime decisions touched < files             records anchored to the files on stdin
+  kime decisions accept|reject <number>      act on a draft record (from bootstrap)
+  kime bootstrap [check]                     gather sources for an agent to condense; check its drafts
+  kime rules check [--draft] | accept        check RULES.md (or the draft); accept the draft
   kime hook <stop|head-move|pr-guard>        Claude Code hooks (hook input on stdin)
   kime paths                                 where Kime finds this repo's knowledge
 
@@ -106,8 +115,15 @@ function main(args: string[]): number {
         }
         return 0
       }
-      console.error('kime decisions: use "check" or "touched"')
+      if (sub === 'accept' || sub === 'reject') {
+        return draftCommand(loadOrExit(), sub, rest[0])
+      }
+      console.error('kime decisions: use "check", "touched", "accept <number>" or "reject <number>"')
       return 1
+    case 'bootstrap':
+      return bootstrapCommand(loadOrExit(), sub)
+    case 'rules':
+      return rulesCommand(loadOrExit(), sub, rest)
     case 'hook':
       return hook(sub)
     case 'paths': {

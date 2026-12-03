@@ -1,0 +1,277 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { bootstrapCommand } from '../src/bootstrap/command'
+import { classify, type Sources } from '../src/bootstrap/gather'
+import { type Kime, load } from '../src/config'
+import { checkCommand } from '../src/decisions/check'
+import { checkDrafts, draftCommand, nextNumber } from '../src/decisions/drafts'
+import { checkRecords, parseRecord, type RepoReader } from '../src/decisions/records'
+import { diagnose } from '../src/init/doctor'
+import { applyPlan, planInit } from '../src/init/init'
+import { rulesCommand } from '../src/rules/command'
+import { checkRules, embeddable, parseRules } from '../src/rules/rules'
+
+const DOCS: Record<string, string> = {
+  'GUIDE.md': '# Guide\n\n## Naming\n\nFiles are kebab-case.\n\n## Error Handling\n\nLog, then throw.\n',
+  'src/orders.ts': 'export function cancelOrder() {}\n',
+}
+const repo: RepoReader = { exists: (file) => file in DOCS, read: (file) => DOCS[file] ?? '' }
+
+describe('parseRules', () => {
+  it('reads bullets, joins continuation lines, collects citations and skips code fences', () => {
+    const rules = parseRules(
+      [
+        '# Rules',
+        '## Naming',
+        '- Files are kebab-case.',
+        '  Always. (source: GUIDE.md#Naming)',
+        '* Log before throwing. (source: GUIDE.md#error-handling) (enforced: src/orders.ts#cancelOrder)',
+        '```',
+        '- not a rule',
+        '```',
+      ].join('\n')
+    )
+    expect(rules.map((rule) => [rule.line, rule.citations.map((each) => `${each.kind} ${each.ref}`)])).toEqual([
+      [3, ['source GUIDE.md#Naming']],
+      [5, ['source GUIDE.md#error-handling', 'enforced src/orders.ts#cancelOrder']],
+    ])
+  })
+})
+
+describe('checkRules', () => {
+  it('accepts rules whose citations resolve: heading text, heading slug, code symbol', () => {
+    const text = '- A. (source: GUIDE.md#Naming)\n- B. (source: GUIDE.md#error-handling)\n- C. (enforced: src/orders.ts#cancelOrder)\n'
+    expect(checkRules('R', text, repo, 150)).toEqual([])
+  })
+
+  it('rejects uncited rules, missing files, headings and symbols, and a file past the cap', () => {
+    const text = '- A.\n- B. (source: NOPE.md)\n- C. (source: GUIDE.md#Styling)\n- D. (enforced: src/orders.ts#voidOrder)\n'
+    expect(checkRules('R', text, repo, 3)).toEqual([
+      'R: 4 lines, past the 3-line cap (rules.maxLines); condense it',
+      'R:1: cites nothing; add (source: path#heading) or (enforced: path)',
+      'R:2: source NOPE.md: NOPE.md does not exist',
+      'R:3: source GUIDE.md#Styling: GUIDE.md has no heading "Styling"',
+      'R:4: enforced src/orders.ts#voidOrder: src/orders.ts has no symbol "voidOrder"',
+    ])
+  })
+})
+
+describe('citations with parentheses', () => {
+  const docs: RepoReader = {
+    exists: (file) => file === 'CLAUDE.md',
+    read: () => '# Project\n\n## Rules for new code (enforce in reviews)\n',
+  }
+
+  it('cites a heading that contains parentheses, as written or by slug', () => {
+    const text =
+      '- A. (source: CLAUDE.md#Rules for new code (enforce in reviews)) and more (see below).\n' +
+      '- B. (source: CLAUDE.md#rules-for-new-code-enforce-in-reviews)\n'
+    expect(parseRules(text)[0]?.citations).toEqual([{ kind: 'source', ref: 'CLAUDE.md#Rules for new code (enforce in reviews)' }])
+    expect(checkRules('R', text, docs, 150)).toEqual([])
+  })
+})
+
+describe('record sources', () => {
+  const record = (sources: string): ReturnType<typeof parseRecord> =>
+    parseRecord(
+      'decisions/confirmed/0001-a.md',
+      `---\nstatus: accepted\ntype: decision\ndecided: 2026-01-01\nsources:\n${sources}\nanchors:\n  - src/orders.ts#cancelOrder\n---\n\n# A\n`
+    )
+
+  it('checks sources written as paths and leaves free text alone', () => {
+    expect(checkRecords([record('  - GUIDE.md#Naming\n  - PR #902 (title)\n  - GUIDE.md "Naming" section')], repo)).toEqual([])
+    expect(checkRecords([record('  - GUIDE.md#Styling\n  - DOCS.md')], repo)).toEqual([
+      'decisions/confirmed/0001-a.md: source GUIDE.md#Styling: GUIDE.md has no heading "Styling"',
+      'decisions/confirmed/0001-a.md: source DOCS.md: DOCS.md does not exist',
+    ])
+  })
+})
+
+describe('embeddable', () => {
+  it('drops the title and moves headings one level down', () => {
+    expect(embeddable('# Rules\n\n## Naming\n- a (source: x)\n')).toBe('### Naming\n- a (source: x)')
+  })
+})
+
+describe('classify', () => {
+  it('sorts files into instruction files, docs and tool configs, skipping vendored and generated ones', () => {
+    expect(
+      classify([
+        'CLAUDE.md',
+        'CODING-GUIDELINES.md',
+        '.cursor/rules/style.mdc',
+        'README.md',
+        'docs/design.md',
+        'CHANGELOG.md',
+        'node_modules/x/README.md',
+        'apps/api/eslint.config.mjs',
+        'tsconfig.base.json',
+        '.github/workflows/ci.yml',
+        'package.json',
+        'src/a.ts',
+      ])
+    ).toEqual({
+      instructions: ['CLAUDE.md', 'CODING-GUIDELINES.md', '.cursor/rules/style.mdc'],
+      docs: ['README.md', 'docs/design.md'],
+      enforced: ['apps/api/eslint.config.mjs', 'tsconfig.base.json', '.github/workflows/ci.yml', 'package.json'],
+    })
+  })
+})
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+}
+
+function write(root: string, file: string, text: string): void {
+  mkdirSync(path.dirname(path.join(root, file)), { recursive: true })
+  writeFileSync(path.join(root, file), text)
+}
+
+const roots: string[] = []
+afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })))
+
+/** A repo with a guide, code and a test, set up by `kime init` in the given mode. */
+function setUp(visibility: 'local' | 'tracked' = 'local'): Kime {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'kime-boot-')))
+  roots.push(root)
+  git(root, 'init', '-q', '-b', 'main')
+  git(root, 'config', 'user.email', 'test@example.com')
+  git(root, 'config', 'user.name', 'Test')
+  write(root, 'package.json', JSON.stringify({ scripts: { test: 'jest' } }))
+  write(root, 'CODING-GUIDELINES.md', '# Guidelines\n\n## Naming\n\nFiles are kebab-case.\n')
+  write(root, 'docs/design.md', '# Design\n\n## Orders\n\nCancelled paid orders are refunded, because chargebacks cost more.\n')
+  write(root, 'src/orders.ts', 'export function cancelOrder() {}\n')
+  write(root, 'test/orders.test.ts', "describe('cancelOrder', () => { it('refunds a paid order', () => {}) })\n")
+  git(root, 'add', '.')
+  git(root, 'commit', '-q', '-m', 'init')
+  const plan = planInit(root, { visibility })
+  expect(plan.errors).toEqual([])
+  applyPlan(plan)
+  return load(root)!
+}
+
+const DRAFT = (status = 'proposed'): string => `---
+status: ${status}
+type: invariant
+decided: 2026-01-01
+sources:
+  - docs/design.md#Orders
+anchors:
+  - src/orders.ts#cancelOrder
+evidence:
+  - test/orders.test.ts > cancelOrder > refunds a paid order
+---
+
+# A cancelled paid order is refunded
+`
+
+function draft(kime: Kime, name: string, text = DRAFT()): void {
+  write(kime.decisionsDir, `drafts/${name}`, text)
+}
+
+describe('kime bootstrap', () => {
+  it('indexes the sources and writes the brief, kept out of git', () => {
+    const kime = setUp('tracked')
+    expect(bootstrapCommand(kime, undefined)).toBe(0)
+    const sources = JSON.parse(readFileSync(path.join(kime.kimeDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
+    expect(sources.instructions.map((doc) => doc.path)).toEqual(['CODING-GUIDELINES.md'])
+    expect(sources.docs.map((doc) => doc.path)).toEqual(['docs/design.md'])
+    expect(sources.docs[0]?.headings).toEqual(['# Design', '## Orders'])
+    expect(sources.enforced).toEqual([{ path: 'package.json', scripts: { test: 'jest' } }])
+    const brief = readFileSync(path.join(kime.kimeDir, 'bootstrap', 'BRIEF.md'), 'utf8')
+    expect(brief).toContain('Number them from\n  0001 upward')
+    expect(brief).not.toContain('private to this machine') // tracked mode
+    expect(git(kime.repoRoot, 'status', '--porcelain', '--untracked-files=all')).not.toContain('bootstrap/')
+  })
+
+  it('includes untracked instruction files only in local mode', () => {
+    const kime = setUp('local')
+    write(kime.repoRoot, '.claude/CLAUDE.md', '# Private rules\n')
+    bootstrapCommand(kime, undefined)
+    const sources = JSON.parse(readFileSync(path.join(kime.kimeDir, 'bootstrap', 'sources.json'), 'utf8')) as Sources
+    expect(sources.instructions.map((doc) => doc.path)).toContain('.claude/CLAUDE.md')
+  })
+})
+
+describe('draft decision records', () => {
+  it('are checked by bootstrap check but never by kime decisions check', () => {
+    const kime = setUp()
+    draft(kime, '0001-refund.md', DRAFT().replace('#cancelOrder', '#voidOrder'))
+    expect(checkCommand(kime, [])).toBe(0)
+    expect(checkDrafts(kime)).toEqual([
+      '.kime/decisions/drafts/0001-refund.md: anchor src/orders.ts#voidOrder: src/orders.ts does not declare "voidOrder"',
+    ])
+  })
+
+  it('must be proposed, numbered apart from existing records, and within the cap', () => {
+    const kime = setUp()
+    write(kime.decisionsDir, 'confirmed/0001-old.md', DRAFT('accepted'))
+    expect(nextNumber(kime)).toBe('0002')
+    draft(kime, '0001-clash.md', DRAFT('accepted'))
+    const problems = checkDrafts({ ...kime, config: { ...kime.config, bootstrap: { maxDrafts: 0 } } })
+    expect(problems).toEqual([
+      '.kime/decisions/drafts/0001-clash.md: a draft\'s status must be "proposed" until it is accepted',
+      '.kime/decisions/drafts/0001-clash.md: number 0001 is already used by a confirmed or pending record',
+      '1 drafts, past the cap of 0 (bootstrap.maxDrafts); keep the most valuable',
+    ])
+  })
+
+  it('accept moves a checked draft to confirmed as accepted; reject deletes it', () => {
+    const kime = setUp()
+    draft(kime, '0001-refund.md')
+    draft(kime, '0002-other.md', DRAFT().replace('# A cancelled', '# Another'))
+    expect(draftCommand(kime, 'accept', '1')).toBe(0)
+    const accepted = readFileSync(path.join(kime.decisionsDir, 'confirmed', '0001-refund.md'), 'utf8')
+    expect(accepted).toContain('status: accepted')
+    expect(existsSync(path.join(kime.decisionsDir, 'drafts', '0001-refund.md'))).toBe(false)
+    expect(checkCommand(kime, [])).toBe(0)
+    expect(draftCommand(kime, 'reject', '0002')).toBe(0)
+    expect(existsSync(path.join(kime.decisionsDir, 'drafts', '0002-other.md'))).toBe(false)
+  })
+
+  it('accept refuses a draft that does not check out', () => {
+    const kime = setUp()
+    draft(kime, '0001-refund.md', DRAFT().replace('#cancelOrder', '#voidOrder'))
+    expect(draftCommand(kime, 'accept', '1')).toBe(1)
+    expect(existsSync(path.join(kime.decisionsDir, 'drafts', '0001-refund.md'))).toBe(true)
+  })
+})
+
+describe('kime rules accept', () => {
+  const RULES = '# Rules\n\n## Naming\n\n- Files are kebab-case. (source: CODING-GUIDELINES.md#Naming)\n'
+
+  it('makes the checked draft RULES.md and inlines it for every agent', () => {
+    const kime = setUp()
+    write(kime.kimeDir, 'RULES.draft.md', RULES)
+    expect(bootstrapCommand(kime, 'check')).toBe(0)
+    expect(rulesCommand(kime, 'accept', [])).toBe(0)
+    expect(existsSync(path.join(kime.kimeDir, 'RULES.draft.md'))).toBe(false)
+    const agents = readFileSync(path.join(kime.kimeDir, 'AGENTS.md'), 'utf8')
+    expect(agents).toContain('## Rules')
+    expect(agents).toContain('### Naming\n\n- Files are kebab-case. (source: CODING-GUIDELINES.md#Naming)')
+    expect(rulesCommand(kime, 'check', [])).toBe(0)
+    expect(diagnose(load(kime.repoRoot)!, '/usr/local/bin/kime').filter((each) => each.message.startsWith('instructions'))).toEqual([
+      { level: 'PASS', message: 'instructions: .kime/AGENTS.md current' },
+    ])
+  })
+
+  it('refuses a draft whose rules do not cite resolvable sources', () => {
+    const kime = setUp()
+    write(kime.kimeDir, 'RULES.draft.md', '- Files are kebab-case.\n')
+    expect(rulesCommand(kime, 'accept', [])).toBe(1)
+    expect(existsSync(path.join(kime.kimeDir, 'RULES.md'))).toBe(false)
+  })
+})
+
+describe('kime init re-run', () => {
+  it('keeps the agents the repo was set up for', () => {
+    const kime = setUp()
+    const root = kime.repoRoot
+    applyPlan(planInit(root, { agents: ['agents-md'] }))
+    expect(planInit(root, {}).changes).toEqual([])
+    expect(readFileSync(path.join(root, 'CLAUDE.local.md'), 'utf8')).not.toContain('kime')
+  })
+})

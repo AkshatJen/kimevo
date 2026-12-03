@@ -17,7 +17,7 @@ import { DEFAULTS, type KimeConfig, merge, type Visibility } from '../config'
 import { git, gitCommonDir, repoRoot } from '../git'
 import { detect, initialConfig } from './detect'
 import { AGENTS, type Agent, agentsMdPointer, canonicalInstructions, claudePointer } from './instructions'
-import { HASH, MARKDOWN, removeSection, upsertSection } from './sections'
+import { HASH, MARKDOWN, readSection, removeSection, upsertSection } from './sections'
 import { hasAnyKimeHook, type Settings, withKimeHooks, withoutKimeHooks } from './settings'
 
 export const TEMPLATES = path.resolve(__dirname, '..', '..', 'templates')
@@ -104,7 +104,13 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
     notes.push(`Local mode: .kime/ goes in the main checkout (${target}); worktrees inside it pick it up, others do not.`)
   }
 
-  const agents = options.agents ?? AGENTS
+  // On a re-run without --agents, keep the agents the repo was set up for (their pointers say).
+  const hasPointer = (file: string): boolean => readSection(read(path.join(target, file)) ?? '', MARKDOWN) !== undefined
+  const setUpFor: Agent[] = [
+    ...(hasPointer('CLAUDE.local.md') || hasPointer('CLAUDE.md') ? (['claude'] as const) : []),
+    ...(hasPointer('AGENTS.md') ? (['agents-md'] as const) : []),
+  ]
+  const agents = options.agents ?? (existingConfig !== undefined && setUpFor.length > 0 ? setUpFor : AGENTS)
   const changes: Change[] = []
   const put = (relative: string, after: string, base = target): void => {
     const file = path.isAbsolute(relative) ? relative : path.join(base, relative)
@@ -178,7 +184,7 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
   }
 
   // Canonical instructions, and each agent's pointer to them.
-  editSection('.kime/AGENTS.md', canonicalInstructions(config, agents))
+  editSection('.kime/AGENTS.md', canonicalInstructions(config, agents, read(path.join(target, '.kime', 'RULES.md'))))
   const wantsClaude = agents.includes('claude')
   const claudeFile = visibility === 'local' ? 'CLAUDE.local.md' : 'CLAUDE.md'
   const otherClaudeFile = visibility === 'local' ? 'CLAUDE.md' : 'CLAUDE.local.md'
@@ -208,8 +214,11 @@ export function planInit(cwd: string, options: InitOptions): InitPlan {
   if (visibility === 'local') {
     const entries = ['/.kime/', ...(wantsClaude ? ['/CLAUDE.local.md', '/.claude/settings.local.json'] : []), ...(agentsMdLocal ? ['/AGENTS.md'] : [])]
     editSection(exclude, entries.join('\n'), HASH)
+    editSection('.kime/.gitignore', undefined, HASH)
   } else {
     editSection(exclude, undefined, HASH)
+    // Bootstrap's scratch folder is never committed, for anyone who clones the repo.
+    editSection('.kime/.gitignore', 'bootstrap/', HASH)
   }
 
   return {
